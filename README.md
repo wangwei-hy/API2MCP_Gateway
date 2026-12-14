@@ -62,14 +62,8 @@ API2MCP_Gateway/
 ├─ examples/
 │  ├─ mcp-client/               # 基于官方 SDK 的真实 MCP Client 示例
 │  └─ spring-boot-sample/       # 本地示例上游 REST API（默认端口 9090）
-├─ scripts/
-│  ├─ quality-gate.ps1          # Windows PowerShell 主入口
-│  └─ quality-gate.sh           # CI / Unix 入口
 ├─ config/example.yaml          # 14 项示例配置
-├─ testdata/                    # openapi、golden、e2e、config 测试夹具
-├─ docs/                        # 需求、架构、设计、契约、测试、评审、验证与变更记录（本地文档）
-├─ spec/                        # 项目说明、路线图、需求与追踪矩阵（本地文档）
-└─ artifacts/                   # 质量门禁日志与 E2E 证据（本地生成物）
+└─ testdata/                    # openapi、golden、e2e、config 测试夹具
 ```
 
 ## 5. 快速开始
@@ -178,7 +172,7 @@ go run ./examples/mcp-client -tool createPet -args '{\"id\":\"9\",\"name\":\"Rex
 
 ## 6. 配置
 
-v0.1 共 **14 项配置**，权威定义与校验规则见 `docs/design/contracts/config-v0.1.md` §2，示例值见 `config/example.yaml`。
+v0.1 共 **14 项配置**，各项的示例值见 `config/example.yaml`。
 
 - 来源：配置文件（YAML/JSON，`-config` 指定）和/或环境变量。
 - 环境变量命名：`API2MCP_` + 字段名大写下划线，例如 `listen_address` → `API2MCP_LISTEN_ADDRESS`。
@@ -209,7 +203,7 @@ v0.1 共 **14 项配置**，权威定义与校验规则见 `docs/design/contract
 - 若改为 `0.0.0.0:8080`、`[::]:8080` 或空主机 `:8080`，启动时**无论日志级别如何都会输出**警示：`v0.1 无认证，不得暴露于不可信网络`。
 - **不得**将 v0.1 暴露于公网、不可信网络或开放安全组的云主机。
 
-更多配置示例、环境变量写法、退出码与错误排查见 `docs/plan/local-startup-v0.1.md`。
+启动失败时，网关会以 `INVALID_CONFIG` 输出配置字段名与原因，按提示修正即可。
 
 ## 7. 行为要点
 
@@ -226,7 +220,7 @@ v0.1 共 **14 项配置**，权威定义与校验规则见 `docs/design/contract
 - **调用前 Schema 校验**：Tool 输入先按已生成的 JSON Schema 校验类型、`required` 与 `additionalProperties: false`，再映射为上游请求。校验失败返回 `Validation/INVALID_ARGUMENTS`，**不触达上游**。
 - **未知 Tool 不触达上游**：`tools/call` 携带未注册名称时返回 `Validation/UNKNOWN_TOOL`，上游请求计数为 0。
 - **Method 与目的地受约束**：上游只能使用 GET/POST；目标地址由 `upstream_base_url` + Operation Path 组合，并做最终 URL 断言。绝对 URL、`@evil.example`、`..` 等越界形态返回 `INVALID_DESTINATION`，零上游请求。
-- **入站请求头不复制**：不把 Client 的 `Authorization`、`Cookie`、`X-API-Key` 等转发给上游；敏感名参数在导入期即被过滤，客户端 Token 不默认透传（AGENTS.md §5）。
+- **入站请求头不复制**：不把 Client 的 `Authorization`、`Cookie`、`X-API-Key` 等转发给上游；敏感名参数在导入期即被过滤，客户端 Token 不默认透传。
 - **非幂等请求不重试**：v0.1 对 GET/POST 均不自动重试。POST 遇到 5xx 或超时只发出一次请求，计数增量为 1。
 - **3xx 不跟随**：`redirect_policy` 固定 `deny`，上游 3xx 返回 `REDIRECT_NOT_ALLOWED`，不产生后续请求。
 - **响应处理**：2xx 空体（含 204）视为成功空结果；2xx 非 JSON 返回 `RESPONSE_DECODE`；4xx/5xx 返回 `UPSTREAM_HTTP_STATUS`；超时返回 `UPSTREAM_TIMEOUT`。
@@ -248,16 +242,4 @@ gofmt -l .
 go build ./...
 go vet ./...
 go test ./... -count=1
-```
-
-质量门禁主入口（Windows）：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\quality-gate.ps1 -Level commit
-```
-
-CI / Unix 使用 `.sh`（第一个位置参数为级别，默认 `commit`）：
-
-```bash
-bash scripts/quality-gate.sh commit
 ```
