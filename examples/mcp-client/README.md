@@ -40,7 +40,7 @@ PowerShell 7+/bash 的引号写法不同，见下方「Shell 引号注意事项�
 # Windows PowerShell 5.1
 go run ./examples/mcp-client -tool getPet -args '{\"id\":\"1\"}'
 
-# PowerShell 7+ / bash / zsh（依据参数传递规则给出，未在本机实测）
+# PowerShell 7+ / bash / zsh（PowerShell 7 已实测；bash/zsh 未实测）
 go run ./examples/mcp-client -tool getPet -args '{"id":"1"}'
 ```
 
@@ -50,14 +50,13 @@ Windows PowerShell 5.1 在把参数传给原生程序（`go run`、`mcp-client.e
 参数中的双引号：写成 `-args '{"id":"1"}'` 时，程序实际收到 `{id:1}`，客户端会以
 `-args is not valid JSON: ...` 退出 1。请按所用 Shell 选择写法：
 
-| Shell | 写法 |
-|---|---|
-| Windows PowerShell 5.1 | `'{\"id\":\"1\"}'`（反斜杠转义双引号） |
-| PowerShell 7+ / bash / zsh | `'{"id":"1"}'` |
+| Shell | 写法 | 实测状态 |
+|---|---|---|
+| Windows PowerShell 5.1 | `'{\"id\":\"1\"}'`（反斜杠转义双引号） | 已实测 |
+| PowerShell 7+ | `'{"id":"1"}'` | 已在 PowerShell 7.7.1 实测 |
+| bash / zsh | `'{"id":"1"}'` | 未实测（本机无 bash） |
 
-> PowerShell 7+ 与 bash 的写法按各自的参数传递规则给出，**未在本机实测**。本机只
-> 在 Windows PowerShell 5.1 上实测了两种传入结果：反斜杠转义写法进入连接阶段，
-> 原写法得到 `invalid character 'i' looking for beginning of object key string`。
+> PowerShell 7+ 的写法已在 **PowerShell 7.7.1 实测通过**：`-args '{"id":"1"}'` 直接进入连接阶段；反斜杠写法在该 Shell 下会得到 `invalid character '\'` 并退出 1。bash / zsh 的写法按各自参数传递规则给出，**未在本机实测**（本机未安装 bash）。本机在 Windows PowerShell 5.1 上实测的是：反斜杠转义写法进入连接阶段，原写法得到 `invalid character 'i' looking for beginning of object key string`。
 
 `testdata/openapi/petstore.json` 中 `createPet` 的请求体 Schema `Pet` 要求 `id` 与
 `name` **同时必填**；只传 `name` 会被网关以 `INVALID_ARGUMENTS` 拒绝。完整成功示例：
@@ -66,7 +65,7 @@ Windows PowerShell 5.1 在把参数传给原生程序（`go run`、`mcp-client.e
 # Windows PowerShell 5.1
 go run ./examples/mcp-client -tool createPet -args '{\"id\":\"9\",\"name\":\"Rex\"}'
 
-# PowerShell 7+ / bash / zsh（未在本机实测）
+# PowerShell 7+（已在 7.7.1 实测）；bash / zsh（未实测）
 go run ./examples/mcp-client -tool createPet -args '{"id":"9","name":"Rex"}'
 ```
 

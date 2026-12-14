@@ -107,7 +107,7 @@ java -jar target/spring-boot-sample-0.1.0.jar --sample.large.payload-bytes=12582
    # Windows PowerShell 5.1
    go run ./examples/mcp-client -tool getPet -args '{\"id\":\"42\"}'
 
-   # PowerShell 7+ / bash / zsh（未在本机实测）
+   # PowerShell 7+（已在 7.7.1 实测）；bash / zsh（未实测）
    go run ./examples/mcp-client -tool getPet -args '{"id":"42"}'
    ```
 

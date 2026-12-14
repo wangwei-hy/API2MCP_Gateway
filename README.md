@@ -146,7 +146,7 @@ go run ./examples/mcp-client
 go run ./examples/mcp-client -tool getPet -args '{\"id\":\"42\"}'
 ```
 
-> **Windows PowerShell 5.1 注意**：把参数传给原生程序时，PowerShell 5.1 会剥离参数中的双引号。必须写成 `-args '{\"id\":\"42\"}'`；写成 `-args '{"id":"42"}'` 时程序实际收到 `{id:42}`，客户端会以 `-args is not valid JSON` 退出 1。PowerShell 7+ / bash / zsh 的写法为 `-args '{"id":"42"}'`，但**未在本机实测**。完整说明见 `examples/mcp-client/README.md`。
+> **Windows PowerShell 5.1 注意**：把参数传给原生程序时，PowerShell 5.1 会剥离参数中的双引号。必须写成 `-args '{\"id\":\"42\"}'`；写成 `-args '{"id":"42"}'` 时程序实际收到 `{id:42}`，客户端会以 `-args is not valid JSON` 退出 1。PowerShell 7+ 的写法为 `-args '{"id":"42"}'`（已在 PowerShell 7.7.1 实测通过）；bash / zsh 的写法依据参数传递规则给出，**未在本机实测**。完整说明见 `examples/mcp-client/README.md`。
 
 成功时输出类似：
 
