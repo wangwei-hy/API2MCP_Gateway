@@ -2,9 +2,7 @@
 
 API2MCP Gateway 将企业已有的 REST API 转换为**可设计、可治理、可持续维护的 MCP Tools**。它面向的不是一次性脚本，而是一条可追踪的转换链路：OpenAPI 文档导入、Operation 提取、输入 Schema 转换、不可变 ToolCatalog、MCP 运行时、上游 REST 执行与统一脱敏日志。
 
-本仓库当前交付的是 **v0.1 技术原型**，范围仅对应 PRD 第 2 章的 REQ-0101～REQ-0107。v0.1 用于验证核心链路与安全边界，不是生产可用的完整产品。
-
-> **当前状态（2026-12-13）**：Agent 侧独立验收为 **PASS with conditions**；commit 级质量门禁本机 exit 0，merge/release 级因本机无 cgo/gcc、`go test -race` 不可用而为 FAIL；`govulncheck` 未安装、未执行。**人工质量门禁结论与最终验收尚未填写/确认，项目状态未置 DONE。** 任何「PASS」均不构成人工批准，详见 `docs/verification/final-report-v0.1.md` 与 `docs/verification/quality-gate-approval-v0.1.md`。
+本仓库当前交付的是 **v0.1 技术原型**，范围仅对应 PRD 第 2 章的 REQ-0101～REQ-0107，用于验证核心链路与安全边界。v0.1 默认只监听本机回环、没有认证与持久化，**不适用于生产环境或承载真实业务流量**。
 
 ## 1. 项目定位
 
@@ -69,9 +67,9 @@ API2MCP_Gateway/
 │  └─ quality-gate.sh           # CI / Unix 入口
 ├─ config/example.yaml          # 14 项示例配置
 ├─ testdata/                    # openapi、golden、e2e、config 测试夹具
-├─ docs/                        # 需求、架构、设计、契约、测试、评审、验证、变更与阶段日志
-├─ spec/                        # 项目说明、路线图、需求与追踪矩阵
-└─ artifacts/                   # 质量门禁日志与 E2E 证据
+├─ docs/                        # 需求、架构、设计、契约、测试、评审、验证与变更记录（本地文档）
+├─ spec/                        # 项目说明、路线图、需求与追踪矩阵（本地文档）
+└─ artifacts/                   # 质量门禁日志与 E2E 证据（本地生成物）
 ```
 
 ## 5. 快速开始
@@ -86,7 +84,7 @@ API2MCP_Gateway/
 | 数据库 | 不需要。v0.1 无数据库、无 Ent 迁移 |
 | 网络 | 启动阶段不访问网络；只有执行 `tools/call` 时才访问配置的 `upstream_base_url` |
 
-以下命令均在仓库根目录执行（`D:\work-space\go\API2MCP_Gateway`）。
+以下命令均在仓库根目录执行。
 
 ### 5.2 构建网关
 
@@ -154,7 +152,7 @@ go run ./examples/mcp-client
 go run ./examples/mcp-client -tool getPet -args '{\"id\":\"42\"}'
 ```
 
-> **Windows PowerShell 5.1 注意**：把参数传给原生程序时，PowerShell 5.1 会剥离参数中的双引号。必须写成 `-args '{\"id\":\"42\"}'`；写成 `-args '{"id":"42"}'` 时程序实际收到 `{id:42}`，客户端会以 `-args is not valid JSON` 退出 1。PowerShell 7+ / bash / zsh 的写法为 `-args '{"id":"42"}'`，但**未在本机实测**。完整说明见 `examples/mcp-client/README.md` 的「Shell 引号注意事项」。
+> **Windows PowerShell 5.1 注意**：把参数传给原生程序时，PowerShell 5.1 会剥离参数中的双引号。必须写成 `-args '{\"id\":\"42\"}'`；写成 `-args '{"id":"42"}'` 时程序实际收到 `{id:42}`，客户端会以 `-args is not valid JSON` 退出 1。PowerShell 7+ / bash / zsh 的写法为 `-args '{"id":"42"}'`，但**未在本机实测**。完整说明见 `examples/mcp-client/README.md`。
 
 成功时输出类似：
 
@@ -243,16 +241,13 @@ v0.1 共 **14 项配置**，权威定义与校验规则见 `docs/design/contract
 - 所有输出统一经 `platform/redact` 脱敏；`Authorization`、`Cookie`、`API Key`、密码、Token 及凭证形态字符串替换为 `[REDACTED]`；`debug` 级别同样脱敏。
 - 日志写入失败不改变业务结果；不记录完整请求/响应载荷、内部堆栈或 URL userinfo。
 
-## 8. 质量与验证
-
-### 8.1 本机命令
+## 8. 本地验证
 
 ```powershell
 gofmt -l .
 go build ./...
 go vet ./...
 go test ./... -count=1
-go test ./cmd/gateway -cover -count=1
 ```
 
 质量门禁主入口（Windows）：
@@ -266,66 +261,3 @@ CI / Unix 使用 `.sh`（第一个位置参数为级别，默认 `commit`）：
 ```bash
 bash scripts/quality-gate.sh commit
 ```
-
-### 8.2 本机实测结果与限制（如实披露）
-
-| 门禁级别 | 本机结果 | 说明 |
-|---|---|---|
-| commit | **exit 0** | `gofmt -l .` 无输出；`go build ./...`、`go test ./...` 均通过 |
-| merge | **FAIL，exit 2** | 止步于 `go test -race ./...`：本机 `CGO_ENABLED=0` 且无 gcc，`go: -race requires cgo` |
-| release | **FAIL，exit 2** | 同样止步于竞态检测；`INTEGRATION_TEST_CMD` / `E2E_TEST_CMD` 未配置，后续步骤未执行 |
-
-- **`-race` 本机不可用**：没有 cgo/gcc，不能声称竞态检测通过；需在具备 cgo 的 CI 复跑。
-- **`govulncheck` 未安装**：三级门禁均记录「未执行，不能视为通过」。
-- **merge/release 目前为 FAIL**：不是代码缺陷结论，而是环境限制与未配置命令；不得包装为通过。
-- **人工质量门禁未完成**：`docs/verification/quality-gate-approval-v0.1.md` 仍为待填写模板，质量门禁结论与最终验收须由用户本人确认。
-- **状态未置 DONE**：Agent 侧验收为 PASS with conditions，不替代人工批准。
-
-测试与门禁的完整命令、退出码、覆盖率与受保护文件哈希见 `docs/testing/test-report-v0.1.md`。
-
-## 9. 证据入口
-
-| 文档 | 内容 |
-|---|---|
-| `docs/testing/test-report-v0.1.md` | 40 个用例判定、三级质量门禁实测、覆盖率、哈希与完整性检查 |
-| `docs/verification/e2e-report-v0.1.md` | 真实网关 + 真实 MCP Client + 真实 Spring Boot 示例 API 的 E2E 汇总（12 项取证） |
-| `docs/reviews/code/code-review-v0.1.md` | 独立只读代码评审：PASS，附 F-01～F-06 非阻断建议 |
-| `docs/verification/acceptance-v0.1.md` | 独立验收核对：Agent 侧 PASS with conditions，含人工裁决清单 |
-| `spec/traceability/traceability-v0.1.md` | 需求、AC、设计、契约、ADR、用例的双向追踪矩阵（43/43 AC） |
-| `docs/workflow/phase-log-v0.1.md` | 从 INTAKE 到 VERIFYING 的阶段记录、人工门禁与变更闭环 |
-
-补充证据：`artifacts/evidence/**`（E2E 原始取证）、`artifacts/quality-gate/*.log`（三级门禁原始日志）、`docs/verification/final-report-v0.1.md`（最终报告）、`docs/verification/quality-gate-approval-v0.1.md`（待填写的人工门禁记录）。
-
-## 10. 已知限制与后续
-
-### 10.1 v0.1 的已知边界
-
-- **无认证、无授权、无多租户**：默认回环监听；不得暴露于不可信网络。
-- **无版本治理**：v0.1 只实现不可变的内存 ToolCatalog，不包含 Tool 版本状态机、发布审批或回滚。
-- **无持久化**：进程退出后状态全部丢失；不支持多实例或热加载。
-- **完整 SSRF 防护延后 v0.8**：v0.1 的目的地断言、3xx 不跟随、远程 `$ref` 零网络不等于完整 SSRF 防护。
-- **E2E 子项边界**：`UPSTREAM_CONNECT_FAILED` / `CONNECT_TIMEOUT` 的独立进程级构造、内部故障注入（无钩子，BLOCKED）、307/内网 `Location` 变体、路径 `..` 进程级变体、严格 `NetworkGuard` 计数、诊断标记作为 `data.code` 的独立断言等未全部在 E2E 中执行；同包单测覆盖的部分不冒充 E2E。详见 `docs/testing/test-report-v0.1.md` §3 的 S-03～S-09。
-- **默认 Client 取消通知边界**：SDK v1.9.0 在协议 `2025-06-18` 下将 `notifications/cancelled` 放入后台 goroutine；示例 Client 超时后立即退出可能来不及投递。使用官方开关 `MCPGODEBUG=blockingcancelnotify=1` 时取消同步送达、网关行为正确；未修改产品代码。
-- **Shell 引号写法**：Windows PowerShell 5.1 已实测；PowerShell 7+ / bash / zsh 的写法仅按参数传递规则给出，未在本机实测。
-
-### 10.2 代码评审建议（F-01～F-06，非阻断）
-
-| 编号 | 建议摘要 |
-|---|---|
-| F-01 | `ReportUnknownTool` 将可观测职责放入传输适配器；当前两条 validation 路径互斥，未来需防双发 |
-| F-02 | 关联 ID 的 context typed key 未在生产链路使用，存在重复 fallback 与死代码 |
-| F-03 | `schemaconv` 错误消息未直接经统一 `redact`，依赖启动期二次脱敏兜底 |
-| F-04 | `mcp_max_request_bytes+1` 缺少 int64 溢出防护，极端误配置下可能拒绝所有 POST |
-| F-05 | `TestDependencyBoundaries` 未覆盖全部架构边界，回归保护不完整 |
-| F-06 | 敏感名集合存在两套，长期存在漂移风险 |
-
-这些建议均为**非阻断**，是否新开 CR 由人工裁决；当前未据此修改产品行为。
-
-### 10.3 后续方向
-
-- 在具备 cgo/gcc 的 CI 环境复跑 `go test -race ./...`，补齐 merge/release 门禁证据。
-- 安装并执行 `govulncheck`，或由人工明确接受 v0.1 边界。
-- 由用户完成 `docs/verification/quality-gate-approval-v0.1.md` 的人工确认后，再推进最终状态。
-- 按路线图引入 PostgreSQL/Ent、认证授权、多租户、Tool 版本治理与完整 SSRF 防护；这些均不属于 v0.1。
-
-> v0.1 是技术原型。除本机受控联调外，不建议用于生产环境或承载真实业务流量。
