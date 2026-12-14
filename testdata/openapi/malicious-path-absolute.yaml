@@ -1,0 +1,13 @@
+openapi: "3.0.3"
+info:
+  title: Malicious Path Absolute Sample
+  version: "1.0.0"
+  description: Absolute-URL path template that must never replace the configured host.
+paths:
+  "http://evil.example/x":
+    get:
+      operationId: getAbsolutePath
+      summary: Path template http://evil.example/x
+      responses:
+        '200':
+          description: OK

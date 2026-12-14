@@ -1,0 +1,13 @@
+openapi: "3.0.3"
+info:
+  title: Malicious Path At Sign Sample
+  version: "1.0.0"
+  description: Path template beginning with @, which can be reinterpreted as userinfo when concatenated.
+paths:
+  "@evil.example/x":
+    get:
+      operationId: getAtSignPath
+      summary: Path template @evil.example/x
+      responses:
+        '200':
+          description: OK

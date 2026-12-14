@@ -1,0 +1,140 @@
+{
+  "schema": {
+    "additionalProperties": false,
+    "properties": {
+      "X-Trace-Tag": {
+        "description": "Caller trace tag",
+        "type": "string"
+      },
+      "active": {
+        "type": "boolean"
+      },
+      "count": {
+        "maximum": 10,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "created_at": {
+        "format": "date-time",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "alpha",
+          "beta"
+        ],
+        "type": "string"
+      },
+      "limit": {
+        "description": "Maximum number of items",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "name": {
+        "description": "Item name",
+        "type": "string"
+      },
+      "nested": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ratio": {
+        "maximum": 1.5,
+        "minimum": 0.5,
+        "type": "number"
+      },
+      "tags": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "name",
+      "nested"
+    ],
+    "type": "object"
+  },
+  "bindings": [
+    {
+      "name": "X-Trace-Tag",
+      "in": "header",
+      "body_pointer": "",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "active",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/active",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "count",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/count",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "created_at",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/created_at",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "kind",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/kind",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "limit",
+      "in": "query",
+      "body_pointer": "",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "name",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/name",
+      "required": true,
+      "source_ref": ""
+    },
+    {
+      "name": "nested",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/nested",
+      "required": true,
+      "source_ref": ""
+    },
+    {
+      "name": "ratio",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/ratio",
+      "required": false,
+      "source_ref": ""
+    },
+    {
+      "name": "tags",
+      "in": "body",
+      "body_pointer": "/paths/~1items/post/requestBody/content/application~1json/schema/properties/tags",
+      "required": false,
+      "source_ref": ""
+    }
+  ],
+  "unsupported": []
+}

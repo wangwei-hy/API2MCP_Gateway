@@ -1,0 +1,45 @@
+openapi: "3.0.3"
+info:
+  title: Ten Fields Sample
+  version: "1.0.0"
+  description: Fixture with one fully populated operation and one minimal operation.
+paths:
+  /widgets:
+    post:
+      operationId: createWidget
+      summary: Create widget
+      description: Creates a widget with a complete ten-field operation.
+      deprecated: true
+      parameters:
+        - name: traceId
+          in: header
+          required: false
+          description: Trace identifier
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Widget'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Widget'
+      security:
+        - ApiKey: []
+  /minimal:
+    get: {}
+components:
+  schemas:
+    Widget:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string

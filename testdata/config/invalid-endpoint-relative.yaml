@@ -1,0 +1,15 @@
+# Invalid: mcp_endpoint must be an absolute path.
+listen_address: 127.0.0.1:8080
+log_level: info
+mcp_endpoint: mcp
+health_endpoint: /healthz
+upstream_base_url: http://127.0.0.1:9090
+connect_timeout: 3s
+request_timeout: 10s
+spec_file_path: testdata/openapi/petstore.json
+spec_max_bytes: 10485760
+schema_max_depth: 32
+schema_max_nodes: 10000
+mcp_max_request_bytes: 1048576
+upstream_max_response_bytes: 10485760
+redirect_policy: deny

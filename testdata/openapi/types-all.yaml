@@ -1,0 +1,70 @@
+openapi: "3.0.3"
+info:
+  title: Types All Sample
+  version: "1.0.0"
+  description: Fixture covering every v0.1 supported schema structure.
+paths:
+  /items:
+    post:
+      operationId: createItem
+      summary: Create an item with all supported types
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            description: Maximum number of items
+        - name: X-Trace-Tag
+          in: header
+          required: false
+          schema:
+            type: string
+            description: Caller trace tag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - nested
+              properties:
+                name:
+                  type: string
+                  description: Item name
+                count:
+                  type: integer
+                  minimum: 0
+                  maximum: 10
+                ratio:
+                  type: number
+                  minimum: 0.5
+                  maximum: 1.5
+                active:
+                  type: boolean
+                tags:
+                  type: array
+                  items:
+                    type: string
+                kind:
+                  type: string
+                  enum:
+                    - alpha
+                    - beta
+                created_at:
+                  type: string
+                  format: date-time
+                nested:
+                  type: object
+                  required:
+                    - id
+                  properties:
+                    id:
+                      type: string
+      responses:
+        '201':
+          description: Created

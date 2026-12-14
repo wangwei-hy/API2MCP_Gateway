@@ -1,0 +1,40 @@
+openapi: "3.0.3"
+info:
+  title: Distinct Bindings Sample
+  version: "1.0.0"
+  description: Four input locations with unique, non-sensitive names.
+paths:
+  /items/{id}:
+    post:
+      operationId: updateItem
+      summary: Update an item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: X-Trace-Tag
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - payload
+              properties:
+                payload:
+                  type: string
+      responses:
+        '200':
+          description: OK

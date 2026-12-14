@@ -1,0 +1,53 @@
+openapi: "3.0.3"
+info:
+  title: Missing and Duplicate OperationId Sample
+  version: "1.0.0"
+  description: Fixture for deterministic operationId derivation and warnings.
+paths:
+  /orders:
+    post:
+      summary: Create an order without an operationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                item:
+                  type: string
+      responses:
+        '201':
+          description: Created
+  /pets/{petId}:
+    get:
+      operationId: getPet
+      summary: Get a pet
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A pet
+  /pets/{petId}/friends:
+    get:
+      operationId: getPet
+      summary: Get a pet's friends
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A list of pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string

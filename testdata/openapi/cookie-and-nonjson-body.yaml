@@ -1,0 +1,50 @@
+openapi: "3.0.3"
+info:
+  title: Cookie and Non-JSON Body Sample
+  version: "1.0.0"
+  description: Fixture for cookie parameters and non-JSON request bodies.
+paths:
+  /sessions:
+    get:
+      operationId: listSessions
+      summary: List sessions
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /sessions/{sessionId}:
+    get:
+      operationId: getSession
+      summary: Get a session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: theme
+          in: cookie
+          description: UI theme cookie
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /notes:
+    post:
+      operationId: uploadNote
+      summary: Upload a plain text note
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '201':
+          description: Created

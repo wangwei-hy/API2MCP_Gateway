@@ -1,0 +1,26 @@
+openapi: "3.0.3"
+info:
+  title: Missing Ref Target Sample
+  version: "1.0.0"
+  description: Body schema references a component that does not exist.
+paths:
+  /missing:
+    post:
+      operationId: createMissing
+      summary: Create an item with a dangling reference
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoesNotExist'
+      responses:
+        '201':
+          description: Created
+components:
+  schemas:
+    Exists:
+      type: object
+      properties:
+        name:
+          type: string

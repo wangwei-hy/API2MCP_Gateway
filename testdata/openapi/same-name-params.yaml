@@ -1,0 +1,51 @@
+openapi: "3.0.3"
+info:
+  title: Same Name Params Sample
+  version: "1.0.0"
+  description: Cross-location duplicate names plus a clean operation.
+paths:
+  /pets/{id}:
+    get:
+      operationId: getPetMixed
+      summary: Get a pet with colliding names
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: token
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /ok:
+    get:
+      operationId: getOk
+      summary: A clean operation
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK

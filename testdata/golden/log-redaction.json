@@ -1,0 +1,73 @@
+{
+  "description": "Fixed execution-log event sequence for T-0107-1/2/3/4. ts is generated from clock_ts by the sink at Emit time; started_at comes from each event. Each expected value is the exact JSON line (including trailing newline) written by logging.JSONWriter.",
+  "clock_ts": "2026-12-03T10:02:03.123456789Z",
+  "forbidden_substrings": [
+    "SECRET_AUTH_0107",
+    "SECRET_COOKIE_0107",
+    "SECRET_KEY_0107",
+    "SECRET_QUERY_0107",
+    "SECRET_TOKEN_0107",
+    "SECRET_CORR_0107",
+    "Bearer abc"
+  ],
+  "cases": [
+    {
+      "name": "success-upstream",
+      "level": "info",
+      "event": {
+        "correlation_id": "0123456789abcdef0123456789abcdef",
+        "phase": "upstream",
+        "tool": "getPetById",
+        "started_at": "2026-12-03T10:00:00.058Z",
+        "duration_ms": 42,
+        "result_status": "success",
+        "upstream_status": 200
+      },
+      "expected": "{\"correlation_id\":\"0123456789abcdef0123456789abcdef\",\"duration_ms\":42,\"level\":\"info\",\"phase\":\"upstream\",\"result_status\":\"success\",\"started_at\":\"2026-12-03T10:00:00.058Z\",\"tool\":\"getPetById\",\"ts\":\"2026-12-03T10:02:03.123456789Z\",\"upstream_status\":200}\n"
+    },
+    {
+      "name": "invalid-arguments-no-upstream",
+      "level": "warn",
+      "event": {
+        "correlation_id": "fedcba9876543210fedcba9876543210",
+        "phase": "validation",
+        "tool": "getPetById",
+        "started_at": "2026-12-03T10:01:00Z",
+        "duration_ms": 1,
+        "result_status": "failure",
+        "error_category": "Validation"
+      },
+      "expected": "{\"correlation_id\":\"fedcba9876543210fedcba9876543210\",\"duration_ms\":1,\"error_category\":\"Validation\",\"level\":\"warn\",\"phase\":\"validation\",\"result_status\":\"failure\",\"started_at\":\"2026-12-03T10:01:00Z\",\"tool\":\"getPetById\",\"ts\":\"2026-12-03T10:02:03.123456789Z\"}\n"
+    },
+    {
+      "name": "upstream-failure-with-category",
+      "level": "error",
+      "event": {
+        "correlation_id": "00112233445566778899aabbccddeeff",
+        "phase": "upstream",
+        "tool": "getPetById",
+        "started_at": "2026-12-03T10:01:30.5Z",
+        "duration_ms": 120,
+        "result_status": "failure",
+        "error_category": "Upstream",
+        "upstream_status": 502
+      },
+      "expected": "{\"correlation_id\":\"00112233445566778899aabbccddeeff\",\"duration_ms\":120,\"error_category\":\"Upstream\",\"level\":\"error\",\"phase\":\"upstream\",\"result_status\":\"failure\",\"started_at\":\"2026-12-03T10:01:30.5Z\",\"tool\":\"getPetById\",\"ts\":\"2026-12-03T10:02:03.123456789Z\",\"upstream_status\":502}\n"
+    },
+    {
+      "name": "debug-redaction",
+      "level": "debug",
+      "event": {
+        "correlation_id": "Bearer SECRET_CORR_0107",
+        "phase": "result",
+        "tool": "debugTool Bearer SECRET_TOKEN_0107",
+        "started_at": "2026-12-03T10:02:00.000000001Z",
+        "duration_ms": 7,
+        "result_status": "failure",
+        "error_category": "SECRET_KEY_0107",
+        "upstream_status": 500
+      },
+      "expected": "{\"correlation_id\":\"Bearer [REDACTED]\",\"duration_ms\":7,\"error_category\":\"[REDACTED]\",\"level\":\"debug\",\"phase\":\"result\",\"result_status\":\"failure\",\"started_at\":\"2026-12-03T10:02:00.000000001Z\",\"tool\":\"debugTool Bearer [REDACTED]\",\"ts\":\"2026-12-03T10:02:03.123456789Z\",\"upstream_status\":500}\n"
+    }
+  ]
+}

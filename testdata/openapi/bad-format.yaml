@@ -1,0 +1,20 @@
+openapi: "3.0.3"
+info:
+  title: Bad Format Sample
+  version: "1.0.0"
+  description: format is recorded but never strongly validated in v0.1.
+paths:
+  /birthdays:
+    get:
+      operationId: listBirthdays
+      summary: List birthdays
+      parameters:
+        - name: birthday
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: OK

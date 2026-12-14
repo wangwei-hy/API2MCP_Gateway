@@ -1,0 +1,42 @@
+openapi: "3.0.3"
+info:
+  title: Remote Ref Sample
+  version: "1.0.0"
+  description: Fixture proving remote and non-local $ref values are recorded without access.
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      summary: List pets using a local reference only
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+components:
+  schemas:
+    BasePet:
+      type: object
+      properties:
+        id:
+          type: string
+    ExternalFile:
+      $ref: 'file:///tmp/other.yaml#/X'
+    ExternalHttp:
+      $ref: 'http://example.com/schemas/common.yaml#/X'
+    ExternalHttps:
+      $ref: 'https://example.com/schemas/pet.json#/Pet'
+    ExternalProtocolRelative:
+      $ref: '//cdn.example.com/schemas/pet.json#/Pet'
+    ExternalRelative:
+      $ref: './schemas/local-copy.yaml#/Y'
+    LocalAlias:
+      $ref: '#/components/schemas/BasePet'
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/BasePet'
+      properties:
+        name:
+          type: string

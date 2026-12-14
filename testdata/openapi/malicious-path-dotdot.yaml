@@ -1,0 +1,13 @@
+openapi: "3.0.3"
+info:
+  title: Malicious Path Dot Dot Sample
+  version: "1.0.0"
+  description: Path template containing a parent-directory segment.
+paths:
+  /a/../b:
+    get:
+      operationId: getDotDotPath
+      summary: Path template /a/../b
+      responses:
+        '200':
+          description: OK

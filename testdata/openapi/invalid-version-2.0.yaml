@@ -1,0 +1,5 @@
+openapi: "2.0"
+info:
+  title: Legacy Swagger Sample
+  version: "1.0.0"
+paths: {}

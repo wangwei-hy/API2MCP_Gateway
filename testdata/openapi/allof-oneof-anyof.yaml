@@ -1,0 +1,31 @@
+openapi: "3.0.3"
+info:
+  title: AllOf OneOf AnyOf Sample
+  version: "1.0.0"
+  description: Fixture with each unsupported composition keyword plus one normal property.
+paths:
+  /composed:
+    post:
+      operationId: createComposed
+      summary: Create a composed item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                all:
+                  allOf:
+                    - type: string
+                one:
+                  oneOf:
+                    - type: string
+                any:
+                  anyOf:
+                    - type: string
+                normal:
+                  type: string
+      responses:
+        '201':
+          description: Created

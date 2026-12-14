@@ -1,0 +1,24 @@
+# Git 管理范围：仅代码相关内容与根目录 README.md。
+# 需求/设计/评审/验收等项目文档与 Agent 元数据保留在本地，不纳入 Git。
+
+# ---- Agent / OpenCode 元数据 ----
+.opencode/
+opencode.json
+AGENTS.md
+
+# ---- 项目文档（需求、设计、契约、评审、验证、阶段日志）----
+docs/
+spec/
+API2MCP_Gateway_分阶段需求PRD_v0.1-v1.0.md
+
+# ---- 生成证据与质量门禁产物 ----
+artifacts/
+
+# ---- 本地环境与构建产物 ----
+.env
+.env.*
+!.env.example
+coverage.out
+*.test
+bin/
+examples/spring-boot-sample/target/

@@ -1,0 +1,132 @@
+openapi: "3.0.3"
+info:
+  title: Deep Nested Sample
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    Deep:
+      type: object
+      properties:
+        level01:
+          type: object
+          properties:
+            level02:
+              type: object
+              properties:
+                level03:
+                  type: object
+                  properties:
+                    level04:
+                      type: object
+                      properties:
+                        level05:
+                          type: object
+                          properties:
+                            level06:
+                              type: object
+                              properties:
+                                level07:
+                                  type: object
+                                  properties:
+                                    level08:
+                                      type: object
+                                      properties:
+                                        level09:
+                                          type: object
+                                          properties:
+                                            level10:
+                                              type: object
+                                              properties:
+                                                level11:
+                                                  type: object
+                                                  properties:
+                                                    level12:
+                                                      type: object
+                                                      properties:
+                                                        level13:
+                                                          type: object
+                                                          properties:
+                                                            level14:
+                                                              type: object
+                                                              properties:
+                                                                level15:
+                                                                  type: object
+                                                                  properties:
+                                                                    level16:
+                                                                      type: object
+                                                                      properties:
+                                                                        level17:
+                                                                          type: object
+                                                                          properties:
+                                                                            level18:
+                                                                              type: object
+                                                                              properties:
+                                                                                level19:
+                                                                                  type: object
+                                                                                  properties:
+                                                                                    level20:
+                                                                                      type: object
+                                                                                      properties:
+                                                                                        level21:
+                                                                                          type: object
+                                                                                          properties:
+                                                                                            level22:
+                                                                                              type: object
+                                                                                              properties:
+                                                                                                level23:
+                                                                                                  type: object
+                                                                                                  properties:
+                                                                                                    level24:
+                                                                                                      type: object
+                                                                                                      properties:
+                                                                                                        level25:
+                                                                                                          type: object
+                                                                                                          properties:
+                                                                                                            level26:
+                                                                                                              type: object
+                                                                                                              properties:
+                                                                                                                level27:
+                                                                                                                  type: object
+                                                                                                                  properties:
+                                                                                                                    level28:
+                                                                                                                      type: object
+                                                                                                                      properties:
+                                                                                                                        level29:
+                                                                                                                          type: object
+                                                                                                                          properties:
+                                                                                                                            level30:
+                                                                                                                              type: object
+                                                                                                                              properties:
+                                                                                                                                level31:
+                                                                                                                                  type: object
+                                                                                                                                  properties:
+                                                                                                                                    level32:
+                                                                                                                                      type: object
+                                                                                                                                      properties:
+                                                                                                                                        level33:
+                                                                                                                                          type: object
+                                                                                                                                          properties:
+                                                                                                                                            level34:
+                                                                                                                                              type: object
+                                                                                                                                              properties:
+                                                                                                                                                level35:
+                                                                                                                                                  type: object
+                                                                                                                                                  properties:
+                                                                                                                                                    level36:
+                                                                                                                                                      type: object
+                                                                                                                                                      properties:
+                                                                                                                                                        level37:
+                                                                                                                                                          type: object
+                                                                                                                                                          properties:
+                                                                                                                                                            level38:
+                                                                                                                                                              type: object
+                                                                                                                                                              properties:
+                                                                                                                                                                level39:
+                                                                                                                                                                  type: object
+                                                                                                                                                                  properties:
+                                                                                                                                                                    level40:
+                                                                                                                                                                      type: object
+                                                                                                                                                                      properties:
+                                                                                                                                                                        value:
+                                                                                                                                                                          type: string

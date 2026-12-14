@@ -1,0 +1,32 @@
+# API2MCP Gateway v0.1 example configuration.
+#
+# All 14 configuration items from docs/design/contracts/config-v0.1.md §2 are
+# listed below. Values shown are the contractual defaults except for the two
+# required items (upstream_base_url, spec_file_path), which have no default.
+#
+# Environment variables named API2MCP_<UPPER_CASE_KEY> override the values in
+# this file. The default listen address is loopback only: v0.1 has no
+# authentication and must not be exposed to an untrusted network.
+
+listen_address: 127.0.0.1:8080
+log_level: info
+mcp_endpoint: /mcp
+health_endpoint: /healthz
+
+# Required. Upstream REST API that MCP tools call.
+upstream_base_url: http://127.0.0.1:9090
+
+connect_timeout: 3s
+request_timeout: 10s
+
+# Required. Local OpenAPI spec file imported once at startup.
+spec_file_path: testdata/openapi/petstore.json
+
+spec_max_bytes: 10485760
+schema_max_depth: 32
+schema_max_nodes: 10000
+mcp_max_request_bytes: 1048576
+upstream_max_response_bytes: 10485760
+
+# v0.1 only accepts "deny" (never follow redirects).
+redirect_policy: deny

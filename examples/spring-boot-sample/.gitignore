@@ -1,0 +1,8 @@
+# Maven build output
+target/
+
+# Maven wrapper binaries are not committed for this example
+.mvn/wrapper/
+
+# Local logs
+*.log

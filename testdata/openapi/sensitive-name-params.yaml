@@ -1,0 +1,42 @@
+openapi: "3.0.3"
+info:
+  title: Sensitive Name Params Sample
+  version: "1.0.0"
+  description: Header and query parameters whose names match the AR-01 sensitive-name set.
+paths:
+  /secure:
+    get:
+      operationId: getSecure
+      summary: An operation with credential-shaped parameter names
+      parameters:
+        - name: Authorization
+          in: header
+          required: false
+          schema:
+            type: string
+        - name: api_key
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /ok:
+    get:
+      operationId: getOk
+      summary: A clean operation that must remain usable
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK

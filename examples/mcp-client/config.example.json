@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "api2mcp-gateway": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8080/mcp"
+    }
+  }
+}

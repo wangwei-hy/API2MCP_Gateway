@@ -1,0 +1,26 @@
+openapi: "3.0.3"
+info:
+  title: Local Ref Inline Sample
+  version: "1.0.0"
+  description: Same semantics as local-ref.yaml but the request body schema is inline.
+paths:
+  /items:
+    post:
+      operationId: createItem
+      summary: Create an item using an inline schema
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                qty:
+                  type: integer
+      responses:
+        '201':
+          description: Created

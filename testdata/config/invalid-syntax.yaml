@@ -1,0 +1,4 @@
+# Invalid YAML: the decoder error must not be echoed (it may quote the file).
+listen_address: [127.0.0.1:8080
+upstream_base_url: http://127.0.0.1:9090
+authorization: "Bearer SECRET_TOKEN_0101"

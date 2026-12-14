@@ -1,0 +1,104 @@
+{
+  "operations": [
+    {
+      "path": "/orders",
+      "method": "POST",
+      "operation_id": "POST /orders",
+      "summary": "Create an order without an operationId",
+      "description": "",
+      "parameters": null,
+      "request_body": {
+        "media_type": "application/json",
+        "schema_ref": "/paths/~1orders/post/requestBody/content/application~1json/schema",
+        "supported": true
+      },
+      "responses": [
+        {
+          "status": "201",
+          "description": "Created",
+          "schema_ref": ""
+        }
+      ],
+      "security": null,
+      "deprecated": false,
+      "count_key": "POST /orders",
+      "unsupported": null
+    },
+    {
+      "path": "/pets/{petId}",
+      "method": "GET",
+      "operation_id": "GET /pets/{petId}",
+      "summary": "Get a pet",
+      "description": "",
+      "parameters": [
+        {
+          "name": "petId",
+          "in": "path",
+          "schema_ref": "/paths/~1pets~1{petId}/get/parameters/0/schema",
+          "required": true,
+          "description": "",
+          "unsupported": false
+        }
+      ],
+      "request_body": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "A pet",
+          "schema_ref": ""
+        }
+      ],
+      "security": null,
+      "deprecated": false,
+      "count_key": "GET /pets/{petId}",
+      "unsupported": null
+    },
+    {
+      "path": "/pets/{petId}/friends",
+      "method": "GET",
+      "operation_id": "GET /pets/{petId}/friends",
+      "summary": "Get a pet's friends",
+      "description": "",
+      "parameters": [
+        {
+          "name": "petId",
+          "in": "path",
+          "schema_ref": "/paths/~1pets~1{petId}~1friends/get/parameters/0/schema",
+          "required": true,
+          "description": "",
+          "unsupported": false
+        }
+      ],
+      "request_body": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "A list of pets",
+          "schema_ref": "/paths/~1pets~1{petId}~1friends/get/responses/200/content/application~1json/schema"
+        }
+      ],
+      "security": null,
+      "deprecated": false,
+      "count_key": "GET /pets/{petId}/friends",
+      "unsupported": null
+    }
+  ],
+  "count": 3,
+  "warnings": [
+    {
+      "code": "MissingOrDerivedOperationID",
+      "location": "/paths/~1orders/post",
+      "message": "operationId is missing; derived operationId \"POST /orders\" from Method + Path"
+    },
+    {
+      "code": "MissingOrDerivedOperationID",
+      "location": "/paths/~1pets~1{petId}/get",
+      "message": "operationId \"getPet\" is duplicated; derived operationId \"GET /pets/{petId}\" from Method + Path"
+    },
+    {
+      "code": "MissingOrDerivedOperationID",
+      "location": "/paths/~1pets~1{petId}~1friends/get",
+      "message": "operationId \"getPet\" is duplicated; derived operationId \"GET /pets/{petId}/friends\" from Method + Path"
+    }
+  ]
+}

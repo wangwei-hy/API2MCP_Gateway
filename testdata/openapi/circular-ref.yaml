@@ -1,0 +1,31 @@
+openapi: "3.0.3"
+info:
+  title: Circular Ref Sample
+  version: "1.0.0"
+  description: Body schema references a cycle A -> B -> A.
+paths:
+  /loops:
+    post:
+      operationId: createLoop
+      summary: Create a looped item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/A'
+      responses:
+        '201':
+          description: Created
+components:
+  schemas:
+    A:
+      type: object
+      properties:
+        b:
+          $ref: '#/components/schemas/B'
+    B:
+      type: object
+      properties:
+        a:
+          $ref: '#/components/schemas/A'

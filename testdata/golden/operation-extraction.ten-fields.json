@@ -1,0 +1,64 @@
+{
+  "operations": [
+    {
+      "path": "/minimal",
+      "method": "GET",
+      "operation_id": "GET /minimal",
+      "summary": "",
+      "description": "",
+      "parameters": null,
+      "request_body": null,
+      "responses": null,
+      "security": null,
+      "deprecated": false,
+      "count_key": "GET /minimal",
+      "unsupported": null
+    },
+    {
+      "path": "/widgets",
+      "method": "POST",
+      "operation_id": "createWidget",
+      "summary": "Create widget",
+      "description": "Creates a widget with a complete ten-field operation.",
+      "parameters": [
+        {
+          "name": "traceId",
+          "in": "header",
+          "schema_ref": "/paths/~1widgets/post/parameters/0/schema",
+          "required": false,
+          "description": "Trace identifier",
+          "unsupported": false
+        }
+      ],
+      "request_body": {
+        "media_type": "application/json",
+        "schema_ref": "#/components/schemas/Widget",
+        "supported": true
+      },
+      "responses": [
+        {
+          "status": "201",
+          "description": "Created",
+          "schema_ref": "#/components/schemas/Widget"
+        }
+      ],
+      "security": [
+        {
+          "scheme": "ApiKey",
+          "scopes": []
+        }
+      ],
+      "deprecated": true,
+      "count_key": "POST /widgets",
+      "unsupported": null
+    }
+  ],
+  "count": 2,
+  "warnings": [
+    {
+      "code": "MissingOrDerivedOperationID",
+      "location": "/paths/~1minimal/get",
+      "message": "operationId is missing; derived operationId \"GET /minimal\" from Method + Path"
+    }
+  ]
+}

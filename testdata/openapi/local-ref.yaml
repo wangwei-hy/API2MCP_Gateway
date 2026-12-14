@@ -1,0 +1,30 @@
+openapi: "3.0.3"
+info:
+  title: Local Ref Sample
+  version: "1.0.0"
+  description: Request body schema is a local $ref to a reusable component.
+paths:
+  /items:
+    post:
+      operationId: createItem
+      summary: Create an item using a local reference
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateItem'
+      responses:
+        '201':
+          description: Created
+components:
+  schemas:
+    CreateItem:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        qty:
+          type: integer

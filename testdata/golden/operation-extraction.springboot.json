@@ -1,0 +1,79 @@
+{
+  "operations": [
+    {
+      "path": "/api/v1/users",
+      "method": "GET",
+      "operation_id": "listUsers",
+      "summary": "List users",
+      "description": "",
+      "parameters": null,
+      "request_body": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "OK",
+          "schema_ref": "/paths/~1api~1v1~1users/get/responses/200/content/application~1json/schema"
+        }
+      ],
+      "security": null,
+      "deprecated": false,
+      "count_key": "GET /api/v1/users",
+      "unsupported": null
+    },
+    {
+      "path": "/api/v1/users",
+      "method": "POST",
+      "operation_id": "createUser",
+      "summary": "Create a user",
+      "description": "",
+      "parameters": null,
+      "request_body": {
+        "media_type": "application/json",
+        "schema_ref": "#/components/schemas/User",
+        "supported": true
+      },
+      "responses": [
+        {
+          "status": "201",
+          "description": "Created",
+          "schema_ref": ""
+        }
+      ],
+      "security": null,
+      "deprecated": false,
+      "count_key": "POST /api/v1/users",
+      "unsupported": null
+    },
+    {
+      "path": "/api/v1/users/{id}",
+      "method": "GET",
+      "operation_id": "getUser",
+      "summary": "Get a user by id",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "schema_ref": "/paths/~1api~1v1~1users~1{id}/get/parameters/0/schema",
+          "required": true,
+          "description": "",
+          "unsupported": false
+        }
+      ],
+      "request_body": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "OK",
+          "schema_ref": "#/components/schemas/User"
+        }
+      ],
+      "security": null,
+      "deprecated": false,
+      "count_key": "GET /api/v1/users/{id}",
+      "unsupported": null
+    }
+  ],
+  "count": 3,
+  "warnings": null
+}
