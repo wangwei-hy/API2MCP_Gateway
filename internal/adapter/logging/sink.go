@@ -1,15 +1,19 @@
-// 实现 ports.ExecutionEventSink：把领域执行事件映射为固定 10 个结构化日志字段。
+// 实现 ports.ExecutionEventSink：把领域执行事件映射为 v0.1 十个结构化日志字段
+// 与 v0.2 四个可选字段（test/server_id/server_name/warning，CR-V02-0004）。
 // ts 由 Emit 时的统一时钟生成，started_at 来自事件入口时间；所有字符串值经统一脱敏，
 // 写失败只降级返回，不影响业务调用结果。
 
-// Package logging adapts one domain execution event into the stable ten-field
-// structured log record defined by log-fields-v0.1.md §2.
+// Package logging adapts one domain execution event into the stable structured
+// log record defined by log-fields-v0.1.md §2 and log-fields-v0.2.md §2.
 //
 // It is the only package that generates ts and maps domain.ExecutionEvent to
-// the frozen field set. Every string value is passed through platform/redact
-// before it is written, including at debug level, and no request or response
-// payload is ever emitted. Write failures degrade to an error for the caller;
-// they never panic and never fail the business call.
+// the frozen field set. The v0.1 ten fields are always mapped; the four v0.2
+// optional fields (test, server_id, server_name, warning) are emitted only when
+// non-zero, so a v0.1 event keeps its exact ten-field line. Every string value
+// is passed through platform/redact before it is written, including at debug
+// level and for test events, and no request or response payload is ever
+// emitted. Write failures degrade to an error for the caller; they never panic
+// and never fail the business call.
 package logging
 
 import (
@@ -70,13 +74,14 @@ func NewSink(w *platformlog.JSONWriter, clock platformlog.Clock, level platforml
 // never turn a log write into a business failure. No context.Background() is
 // substituted, so the caller's cancellation semantics are untouched.
 //
-// The ten-field mapping is authoritative in log-fields-v0.1.md §2: ts and
-// level are generated here, started_at comes from the event, tool and
-// error_category are optional, and upstream_status appears only when greater
-// than zero. A negative duration_ms or a failure without error_category is
-// rejected before any bytes are written, so a malformed record is never
-// emitted. All string values go through redact.Value, including at debug
-// level.
+// The mapping is authoritative in log-fields-v0.1.md §2 plus the v0.2
+// additions in log-fields-v0.2.md §2 (CR-V02-0004): ts and level are generated
+// here, started_at comes from the event, tool and error_category are optional,
+// upstream_status appears only when greater than zero, and test/server_id/
+// server_name/warning appear only when non-zero. A negative duration_ms or a
+// failure without error_category is rejected before any bytes are written, so
+// a malformed record is never emitted. All string values go through
+// redact.Value, including at debug level and for test events.
 func (s *Sink) Emit(ctx context.Context, e domain.ExecutionEvent) error {
 	_ = ctx
 
@@ -112,6 +117,20 @@ func (s *Sink) Emit(ctx context.Context, e domain.ExecutionEvent) error {
 	}
 	if e.UpstreamStatus > 0 {
 		fields["upstream_status"] = e.UpstreamStatus
+	}
+	// v0.2 optional fields (CR-V02-0004): zero values are omitted so the v0.1
+	// ten-field line remains byte-identical.
+	if e.Test {
+		fields["test"] = true
+	}
+	if e.ServerID != "" {
+		fields["server_id"] = redact.Value("server_id", e.ServerID)
+	}
+	if e.ServerName != "" {
+		fields["server_name"] = redact.Value("server_name", e.ServerName)
+	}
+	if e.Warning != "" {
+		fields["warning"] = redact.Value("warning", e.Warning)
 	}
 
 	if err := s.writer.Write(fields); err != nil {

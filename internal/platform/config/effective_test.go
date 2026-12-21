@@ -20,6 +20,15 @@ var expectedEffectiveFieldNames = []string{
 	fieldMCPMaxRequestBytes,
 	fieldUpstreamMaxResponseBytes,
 	fieldRedirectPolicy,
+	fieldAPIBasePath,
+	fieldUIBasePath,
+	fieldMCPPathPrefix,
+	fieldDatabaseURL,
+	fieldDBMaxConns,
+	fieldDBConnectTimeout,
+	fieldDBQueryTimeout,
+	fieldAdminMaxRequestBytes,
+	fieldMigrateOnStart,
 	"non_loopback_warning",
 }
 
@@ -53,6 +62,15 @@ func TestEffectiveLogShapeAndValues(t *testing.T) {
 		fieldMCPMaxRequestBytes:       "1048576",
 		fieldUpstreamMaxResponseBytes: "10485760",
 		fieldRedirectPolicy:           "deny",
+		fieldAPIBasePath:              "/api/v1",
+		fieldUIBasePath:               "/ui",
+		fieldMCPPathPrefix:            "/mcp",
+		fieldDatabaseURL:              "postgres://127.0.0.1:5432/api2mcp?sslmode=disable",
+		fieldDBMaxConns:               "10",
+		fieldDBConnectTimeout:         "5s",
+		fieldDBQueryTimeout:           "10s",
+		fieldAdminMaxRequestBytes:     "1048576",
+		fieldMigrateOnStart:           "true",
 		"non_loopback_warning":        "",
 	}
 	for _, field := range fields {
@@ -102,6 +120,7 @@ func TestEffectiveLogNonLoopbackWarning(t *testing.T) {
 
 func TestEffectiveLogDoesNotLeakCredentials(t *testing.T) {
 	clearConfigEnv(t)
+	setTestDatabaseEnv(t)
 	cfg, err := loadAndValidate(t, fixturePath("with-credentials.yaml"))
 	if err != nil {
 		t.Fatalf("load and validate: %v", err)
@@ -154,6 +173,52 @@ func TestEffectiveLogRedactsFragment(t *testing.T) {
 	value := fieldValue(cfg.EffectiveLog(), fieldUpstreamBaseURL)
 	if strings.Contains(value, "SECRET_TOKEN_0101") {
 		t.Fatalf("EffectiveLog leaked URL fragment: %q", value)
+	}
+}
+
+func TestEffectiveLogRedactsDatabaseURLCredentials(t *testing.T) {
+	cases := []struct {
+		name        string
+		dsn         string
+		wantContain string
+	}{
+		{
+			name:        "url_form",
+			dsn:         "postgres://svc:SECRET_DB_PASSWORD@db.internal:5432/api2mcp?sslmode=require&password=SECRET_DB_QUERY",
+			wantContain: "db.internal:5432/api2mcp",
+		},
+		{
+			name:        "keyword_form",
+			dsn:         "host=db.internal port=5432 user=svc password=SECRET_DB_PASSWORD dbname=api2mcp sslmode=disable",
+			wantContain: "db.internal",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.DatabaseURL = tc.dsn
+			value := fieldValue(cfg.EffectiveLog(), fieldDatabaseURL)
+			for _, forbidden := range []string{"SECRET_DB_PASSWORD", "SECRET_DB_QUERY", "svc:"} {
+				if strings.Contains(value, forbidden) {
+					t.Fatalf("EffectiveLog leaked %q in database_url: %q", forbidden, value)
+				}
+			}
+			if !strings.Contains(value, tc.wantContain) {
+				t.Fatalf("sanitized database_url = %q, want substring %q", value, tc.wantContain)
+			}
+		})
+	}
+}
+
+func TestEffectiveLogMalformedDatabaseURLIsFullyRedacted(t *testing.T) {
+	cfg := validConfig()
+	cfg.DatabaseURL = "not a dsn with SECRET_DB_PASSWORD"
+	value := fieldValue(cfg.EffectiveLog(), fieldDatabaseURL)
+	if strings.Contains(value, "SECRET_DB_PASSWORD") {
+		t.Fatalf("EffectiveLog leaked malformed database_url: %q", value)
+	}
+	if value != "[REDACTED]" {
+		t.Fatalf("malformed database_url = %q, want [REDACTED]", value)
 	}
 }
 

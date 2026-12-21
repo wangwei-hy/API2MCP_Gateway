@@ -58,19 +58,83 @@ const (
 	// Internal.
 	CodeInternal            = "INTERNAL"
 	CodeCorrelationFallback = "CORRELATION_FALLBACK"
+
+	// v0.2 Validation: conflicts, invalid mappings/placeholders and
+	// reference/immutability/state rejections (error-model-v0.2.md §4).
+	CodeNameConflict            = "NAME_CONFLICT"
+	CodeEndpointConflict        = "ENDPOINT_CONFLICT"
+	CodeSpecVersionExists       = "SPEC_VERSION_EXISTS"
+	CodeInvalidCredentialRef    = "INVALID_CREDENTIAL_REF"
+	CodeUnsupportedMapping      = "UNSUPPORTED_MAPPING"
+	CodePublishConflict         = "PUBLISH_CONFLICT"
+	CodeReferenceInUse          = "REFERENCE_IN_USE"
+	CodeResourceImmutable       = "RESOURCE_IMMUTABLE"
+	CodeToolNotPublished        = "TOOL_NOT_PUBLISHED"
+	CodeToolDisabled            = "TOOL_DISABLED"
+	CodeServerDisabled          = "SERVER_DISABLED"
+	CodeServiceDisabled         = "SERVICE_DISABLED"
+	CodePublishValidationFailed = "PUBLISH_VALIDATION_FAILED"
+
+	// v0.2 Transformation (internal localization code).
+	CodeOutputMappingFailed = "OUTPUT_MAPPING_FAILED"
+
+	// v0.2 Internal.
+	CodeDatabaseUnavailable = "DATABASE_UNAVAILABLE"
+	CodeNotFound            = "NOT_FOUND"
 )
 
-// GatewayError is the unified error object (error-model-v0.1.md §1).
+// FieldDetail is one field-level error detail (error-model-v0.2.md §1).
+// Field and Reason must already be redacted and must not contain sensitive
+// values.
+type FieldDetail struct {
+	Field  string `json:"field"`
+	Reason string `json:"reason"`
+}
+
+// GatewayError is the unified error object (error-model-v0.2.md §1).
 //
-// Category, Code and Message are required. Message must already be redacted
-// by the caller via platform/redact.Error; the domain package does not
-// implement redaction. Stack traces and sensitive payloads must never be
-// attached.
+// Category, Code and Message are required. Message and Details must already
+// be redacted by the caller via platform/redact.Error; the domain package
+// does not implement redaction. Stack traces and sensitive payloads must
+// never be attached.
 type GatewayError struct {
 	Category       ErrorCategory
 	Code           string
 	Message        string
+	Details        []FieldDetail
 	UpstreamStatus int
+}
+
+// NewError builds a GatewayError with the given category, code and message.
+func NewError(category ErrorCategory, code, message string) *GatewayError {
+	return &GatewayError{Category: category, Code: code, Message: message}
+}
+
+// CategoryOf returns the authoritative ErrorCategory for a v0.2
+// GatewayError.Code (error-model-v0.2.md §2-§4).
+func CategoryOf(code string) (ErrorCategory, bool) {
+	switch code {
+	case CodeUnknownTool, CodeInvalidArguments, CodeMalformedRequest,
+		CodeInvalidSpec, CodeUnsupportedVersion, CodeInvalidConfig,
+		CodeRequestTooLarge,
+		CodeNameConflict, CodeEndpointConflict, CodeSpecVersionExists,
+		CodeInvalidCredentialRef, CodeUnsupportedMapping, CodePublishConflict,
+		CodeReferenceInUse, CodeResourceImmutable, CodeToolNotPublished,
+		CodeToolDisabled, CodeServerDisabled, CodeServiceDisabled,
+		CodePublishValidationFailed:
+		return CategoryValidation, true
+	case CodeUpstreamConnectFailed, CodeConnectTimeout, CodeUpstreamTimeout,
+		CodeUpstreamHTTPStatus, CodeResponseTooLarge, CodeInvalidDestination,
+		CodeRedirectNotAllowed:
+		return CategoryUpstream, true
+	case CodeResponseDecode, CodeOutputMappingFailed:
+		return CategoryTransformation, true
+	case CodeInternal, CodeCorrelationFallback, CodeDatabaseUnavailable,
+		CodeNotFound:
+		return CategoryInternal, true
+	default:
+		return "", false
+	}
 }
 
 // Error implements the error interface. It renders only the category, code

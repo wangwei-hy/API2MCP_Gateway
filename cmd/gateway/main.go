@@ -1,27 +1,37 @@
-// 唯一组合根：加载并校验 14 项配置，导入本地 OpenAPI，构建只读 ToolCatalog，
-// 注入 REST 执行器、日志 sink 与关联 ID 供应商，装配 MCP 与 /healthz handler，
-// 启动 HTTP 服务并处理优雅关闭；本文件定义进程级退出码语义。
+// 唯一组合根：加载并校验 v0.1/v0.2 配置，连接 PostgreSQL（幂等迁移），装配 Ent
+// 仓储与各管理用例，注入 REST 执行器、日志 sink 与关联 ID 供应商，把管理 UI、
+// 管理 JSON API、/healthz 与多 Server MCP handler 挂到同一 mux，启动 HTTP 服务
+// 并处理优雅关闭；本文件定义进程级退出码语义。
+// 装配顺序与失败语义见 module-interfaces-v0.2.md §1.2：任一步失败即启动失败，
+// 不退化为内存状态（NFR-0210-3/AC-0210-6）。
 
-// Command gateway is the v0.1 API2MCP Gateway composition root (T-IMPL-13).
+// Command gateway is the API2MCP Gateway composition root.
 //
-// It is the only place that imports the REQ-0102/0105/0106/0107 implementations
-// together: the local OpenAPI import pipeline, the MCP runtime, the REST
-// adapter and the execution-log sink. Every behaviour lives in internal/**, so
-// this file only loads and validates configuration, assembles the object
-// graph, mounts the two HTTP handlers and runs the server until SIGINT/SIGTERM
-// (ADR-0002 / module-interfaces-v0.1.md §1.2).
+// It is the only place that imports the management use cases, the persistence
+// adapter, the MCP runtime, the REST adapter and the execution-log sink
+// together. Every behaviour lives in internal/**, so this file only loads and
+// validates configuration, assembles the object graph, mounts the HTTP
+// handlers and runs the server until SIGINT/SIGTERM (ADR-0002 /
+// module-interfaces-v0.2.md §1.2).
 //
 // Boundary rules honoured here:
-//   - 0105/0106/0107 implementations never import each other; only main does.
+//   - management use cases and MCP/REST/logging implementations never import
+//     each other; only this composition root wires them together.
 //   - Configuration is validated exactly once by platform/config; this file
 //     adds no second validation layer.
 //   - Startup, warning and error output is redacted through platform/redact
 //     and never contains unknown configuration keys, URL user-info, credentials
 //     or stacks (T-0101-5, R-07/R-12).
+//
+// v0.2 wiring (CR-V02-0007, module-interfaces-v0.2.md §1.2): config →
+// PostgreSQL connect → idempotent migration → Ent repositories/UoW →
+// management use cases → shared REST executor/sink/correlation → mux mount
+// (web UI + admin JSON API + health + path-routed MCP servers) → serve.
 package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,12 +43,28 @@ import (
 	"syscall"
 	"time"
 
+	entruntime "entgo.io/ent/dialect/sql"
+	_ "github.com/lib/pq"
+
+	generated "github.com/api2mcp/gateway/ent"
+	"github.com/api2mcp/gateway/internal/adapter/httpapi"
 	adapterlog "github.com/api2mcp/gateway/internal/adapter/logging"
 	"github.com/api2mcp/gateway/internal/adapter/mcp"
 	"github.com/api2mcp/gateway/internal/adapter/openapi"
+	pent "github.com/api2mcp/gateway/internal/adapter/persistence/ent"
 	"github.com/api2mcp/gateway/internal/adapter/rest"
+	"github.com/api2mcp/gateway/internal/adapter/web"
+	"github.com/api2mcp/gateway/internal/application/adminquery"
+	"github.com/api2mcp/gateway/internal/application/browsing"
+	"github.com/api2mcp/gateway/internal/application/design"
 	"github.com/api2mcp/gateway/internal/application/importpipeline"
+	"github.com/api2mcp/gateway/internal/application/mapping"
+	"github.com/api2mcp/gateway/internal/application/ports"
+	"github.com/api2mcp/gateway/internal/application/publish"
 	"github.com/api2mcp/gateway/internal/application/schemaconv"
+	"github.com/api2mcp/gateway/internal/application/servermgmt"
+	"github.com/api2mcp/gateway/internal/application/service"
+	"github.com/api2mcp/gateway/internal/application/testworkbench"
 	"github.com/api2mcp/gateway/internal/application/toolcall"
 	"github.com/api2mcp/gateway/internal/domain"
 	"github.com/api2mcp/gateway/internal/platform/config"
@@ -128,6 +154,8 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 
 	// 2. Local-only import chain: import -> extract -> convert -> summary.
+	//    The startup spec (spec_file_path) seeds the v0.1 compatibility catalog;
+	//    management-created services/Specs persist through PostgreSQL instead.
 	//    The importer is injected so the application layer keeps no reverse
 	//    dependency on internal/adapter/openapi.
 	importLimits := openapi.ImportLimits{
@@ -156,7 +184,10 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 		return fatal(stderr, err)
 	}
 
-	// 4. REST adapter as ports.ToolExecutor.
+	// 4. REST adapter as ports.ToolExecutor. The v0.1 executor is bound to the
+	//    startup upstream_base_url; v0.2 management calls execute through the
+	//    multi-server use case, which passes each Tool's own service BaseURL in
+	//    the execution request (the executor asserts destination per request).
 	executor, err := rest.NewExecutor(rest.Config{
 		BaseURL:          cfg.UpstreamBaseURL,
 		ConnectTimeout:   cfg.ConnectTimeout,
@@ -178,45 +209,118 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 		return fatal(stderr, err)
 	}
 
-	// 6. MCP use case (0105) wired to the REST executor and log sink through
-	//    ports. Only this composition root references all three.
-	useCase, err := toolcall.NewUseCase(
-		catalog,
-		outcome.Operations,
-		cfg.UpstreamBaseURL,
-		executor,
-		sink,
-		correlation.Supplier{},
-	)
+	// 6. v0.2 persistence: connect PostgreSQL, apply the idempotent migration
+	//    and assemble the Ent repository bundle. Any failure is a startup
+	//    failure (NFR-0210-3); the process never degrades to memory state.
+	client, err := openEntClient(cfg)
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := pent.MigrateIfEnabled(ctx, cfg.MigrateOnStart, client); err != nil {
+		return fatal(stderr, err)
+	}
+	repos := pent.NewRepositories(client)
+	uow := pent.NewUnitOfWork(client)
+
+	// 7. Management use cases (module-interfaces-v0.2.md §1.2). Each factory
+	//    validates its own dependencies; a failure is an assembly error.
+	specService, err := service.NewUseCase(repos, importerAdapter(importer, importLimits), service.WithOperationLog(sink))
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	browsingUseCase, err := browsing.NewUseCase(repos)
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	serverMgmt, err := servermgmt.NewUseCase(repos, servermgmt.WithOperationLog(sink))
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	adminUseCase, err := adminquery.NewUseCase(repos)
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	designUseCase := design.NewUseCase(uow)
+	mappingUseCase := mapping.NewUseCase(uow, mapping.WithOperationLog(sink))
+	publishUseCase := publish.NewUseCase(uow, publish.WithOperationLog(sink))
+
+	// 8. Multi-server runtime (REQ-0208/0209): the shared production call
+	//    chain plus the test-workbench caller, both over the same repositories
+	//    and executor/sink/correlation as the v0.1 catalog path.
+	serverUseCase, err := toolcall.NewServerUseCase(repos, executor, sink, correlation.Supplier{})
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	workbench, err := testworkbench.NewUseCase(repos, serverUseCase, ports.NoopAuthorizationPolicy{})
 	if err != nil {
 		return fatal(stderr, err)
 	}
 
-	// 7. Transport handlers, both returning (value, error).
-	server, err := mcp.NewServer(cfg.MCPEndpoint, useCase, cfg.MCPMaxRequestBytes)
-	if err != nil {
-		return fatal(stderr, err)
-	}
+	// 9. Transport handlers. health keeps its v0.1 contract; the MCP handler
+	//    is the path-routed multi-server variant (A2-ARCH-03); the management
+	//    JSON API and the embedded admin UI share the same mux and port.
 	health, err := mcp.NewHealth(cfg.HealthEndpoint)
 	if err != nil {
 		return fatal(stderr, err)
 	}
+	router, err := mcp.NewRouter(repos)
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	mcpServer, err := mcp.NewMultiServerServer(router, serverUseCase, cfg.MCPMaxRequestBytes)
+	if err != nil {
+		return fatal(stderr, err)
+	}
+	adminAPI := httpapi.NewAPI(httpapi.Dependencies{
+		Services:     specService,
+		Browsing:     browsingUseCase,
+		Servers:      serverMgmt,
+		Admin:        adminUseCase,
+		Design:       designUseCase,
+		Mapping:      mappingUseCase,
+		Publish:      publishUseCase,
+		Workbench:    workbench,
+		BasePath:     cfg.APIBasePath,
+		MaxBodyBytes: cfg.AdminMaxRequestBytes,
+	})
+	uiHandler, err := web.NewHandler(cfg.UIBasePath)
+	if err != nil {
+		return fatal(stderr, err)
+	}
 
-	// 8. Duplicate endpoints are an assembly error caught before mux.Handle,
-	//    which panics on a repeated pattern.
-	if server.Path() == health.Path() {
+	// 10. Duplicate endpoints are an assembly error caught before mux.Handle,
+	//     which panics on a repeated pattern.
+	if cfg.MCPEndpoint == cfg.HealthEndpoint {
 		return fatal(stderr, errors.New("assembly error: mcp_endpoint and health_endpoint must be different"))
+	}
+	if err := checkReservedPathCollisions(cfg, adminAPI.BasePath(), uiHandler.BasePath()); err != nil {
+		return fatal(stderr, err)
 	}
 
 	mux := http.NewServeMux()
+	// The multi-server MCP handler resolves any persisted Server endpoint by
+	// path, so it is mounted as the fallback under the configured prefix.
+	if err := registerHandler(mux, cfg.MCPPathPrefix+"/", mcpServer.Handler()); err != nil {
+		return fatal(stderr, err)
+	}
 	if err := registerHandler(mux, health.Path(), health.Handler()); err != nil {
 		return fatal(stderr, err)
 	}
-	if err := registerHandler(mux, server.Path(), server.Handler()); err != nil {
+	if err := registerHandler(mux, cfg.APIBasePath+"/", adminAPI.Routes()); err != nil {
+		return fatal(stderr, err)
+	}
+	if err := registerHandler(mux, uiHandler.BasePath()+"/", uiHandler.Routes()); err != nil {
+		return fatal(stderr, err)
+	}
+	if err := registerHandler(mux, "/assets/", uiHandler.Routes()); err != nil {
+		return fatal(stderr, err)
+	}
+	if err := registerHandler(mux, "/", uiHandler.Routes()); err != nil {
 		return fatal(stderr, err)
 	}
 
-	// 9. Bind the configured address.
+	// 11. Bind the configured address.
 	listener := opts.listener
 	if listener == nil {
 		listener, err = net.Listen("tcp", cfg.ListenAddress)
@@ -229,9 +333,10 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	defer func() { _ = listener.Close() }()
 
-	// 10. Startup records: one info line with the 14 effective configuration
-	//     items (each redacted), then the R-12 warning line for a non-loopback
-	//     address regardless of the configured log level.
+	// 12. Startup records: one info line with every effective configuration
+	//     item (each redacted, database_url masked), then the fixed warning
+	//     line for a non-loopback address regardless of the configured log
+	//     level.
 	startup, warning := buildStartupRecord(cfg, level, len(outcome.Operations), catalog.Len(), len(warnings))
 	_ = jsonWriter.Write(startup)
 	if warning != "" {
@@ -280,7 +385,7 @@ func parseFlags(args []string, stderr io.Writer) (configPath string, exitCode in
 	flags.StringVar(&configPath, "config", "", "path to a YAML/JSON configuration file (optional; environment variables only when empty)")
 	flags.Usage = func() {
 		_, _ = fmt.Fprintf(stderr, "Usage: gateway [-config path]\n\n")
-		_, _ = fmt.Fprintf(stderr, "All 14 configuration items can also be supplied through API2MCP_* environment variables.\n\n")
+		_, _ = fmt.Fprintf(stderr, "All configuration items can also be supplied through API2MCP_* environment variables.\n\n")
 		flags.PrintDefaults()
 	}
 
@@ -333,14 +438,104 @@ func buildStartupRecord(cfg *config.Config, level platformlog.Level, operationCo
 
 // buildWarningRecord assembles the R-12 warning line. It is written directly to
 // the JSON writer, so it is emitted even when log_level is "error".
+// warningMarker is the fixed enum marker of the non-loopback warning event
+// (log-fields-v0.2.md §3.3/§5): warning=NON_LOOPBACK_NO_AUTH plus the fixed
+// message text, so T-0201-7/T-0211-4 can grep the stable field value.
+const warningMarker = "NON_LOOPBACK_NO_AUTH"
+
 func buildWarningRecord(cfg *config.Config) map[string]any {
 	return map[string]any{
 		"ts":             redact.Value("ts", time.Now().UTC().Format(time.RFC3339Nano)),
 		"level":          "warn",
 		"event":          startupWarningEvent,
-		"warning":        redact.Value("warning", config.NonLoopbackWarningText),
+		"warning":        warningMarker,
+		"message":        redact.Value("message", config.NonLoopbackWarningText),
 		"listen_address": redact.Value("listen_address", cfg.ListenAddress),
 	}
+}
+
+// openEntClient connects to PostgreSQL through database/sql + lib/pq and wraps
+// the handle into an Ent client. The configured pool and connect-timeout
+// limits (config-v0.2.md §3) are applied before any query runs; the DSN itself
+// is never logged (EffectiveLog already masks it).
+func openEntClient(cfg *config.Config) (*generated.Client, error) {
+	if cfg == nil {
+		return nil, errors.New("assembly error: configuration is missing")
+	}
+	db, err := sql.Open("postgres", cfg.DatabaseURL)
+	if err != nil {
+		// sql.Open only validates the driver/DSN shape; error text never
+		// contains the credential because lib/pq does not echo the DSN.
+		return nil, fmt.Errorf("%s: database_url is not usable: %w", config.CodeInvalidConfig, err)
+	}
+	db.SetMaxOpenConns(cfg.DBMaxConns)
+	db.SetMaxIdleConns(cfg.DBMaxConns)
+	db.SetConnMaxLifetime(0)
+	if cfg.DBConnectTimeout > 0 {
+		db.SetConnMaxIdleTime(cfg.DBConnectTimeout)
+	}
+	// Fail fast when the server is unreachable: one bounded ping instead of
+	// the first failing query deep inside a management call.
+	pingCtx, cancel := context.WithTimeout(context.Background(), cfg.DBConnectTimeout)
+	defer cancel()
+	if err := db.PingContext(pingCtx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("%s: database is unreachable: %s", config.CodeInvalidConfig, redact.Error(err.Error()))
+	}
+	drv := entruntime.OpenDB(dialectPostgres, db)
+	return generated.NewClient(generated.Driver(drv)), nil
+}
+
+// dialectPostgres is the Ent dialect name for PostgreSQL (lib/pq driver).
+const dialectPostgres = "postgres"
+
+// importerAdapter adapts the local OpenAPI importer to the service use case's
+// SpecImporter port so spec imports stay local-only and bounded.
+func importerAdapter(adapter *openapi.Adapter, limits openapi.ImportLimits) service.SpecImporter {
+	return service.SpecImporterFunc(func(ctx context.Context, path string, serviceLimits service.SpecImportLimits) (*domain.SpecDocument, error) {
+		effective := limits
+		if serviceLimits.MaxBytes > 0 {
+			effective.MaxBytes = serviceLimits.MaxBytes
+		}
+		if serviceLimits.MaxDepth > 0 {
+			effective.MaxDepth = serviceLimits.MaxDepth
+		}
+		if serviceLimits.MaxNodes > 0 {
+			effective.MaxNodes = serviceLimits.MaxNodes
+		}
+		return adapter.Import(ctx, path, effective)
+	})
+}
+
+// checkReservedPathCollisions rejects a configuration whose fixed endpoints
+// collide with each other or with the reserved path set (config-v0.2.md §7,
+// servermgmt RESERVED_PATHS). Only the local configuration is inspected here;
+// per-Server endpoint conflicts are validated by the servermgmt use case.
+func checkReservedPathCollisions(cfg *config.Config, apiBasePath, uiBasePath string) error {
+	reserved := map[string]string{
+		"/healthz": "health_endpoint",
+		"/api/v1":  "api_base_path",
+		"/ui":      "ui_base_path",
+		"/assets":  "reserved static assets path",
+		"/mcp":     "mcp_path_prefix",
+	}
+	paths := []struct {
+		path  string
+		field string
+	}{
+		{cfg.HealthEndpoint, "health_endpoint"},
+		{apiBasePath, "api_base_path"},
+		{uiBasePath, "ui_base_path"},
+		{cfg.MCPPathPrefix, "mcp_path_prefix"},
+	}
+	for _, entry := range paths {
+		for reservedPath, origin := range reserved {
+			if entry.path == reservedPath && entry.field != origin {
+				return fmt.Errorf("assembly error: %s collides with the reserved path %s", entry.field, reservedPath)
+			}
+		}
+	}
+	return nil
 }
 
 // registerHandler mounts one endpoint, converting a stdlib pattern panic (for

@@ -167,7 +167,7 @@ func (e *Executor) Execute(ctx context.Context, req ports.ExecutionRequest) (por
 // buildRequest constructs the exact upstream http.Request. It is deliberately
 // side-effect free: every validation failure happens before client.Do.
 func (e *Executor) buildRequest(ctx context.Context, req ports.ExecutionRequest) (*http.Request, error) {
-	target, err := expandTarget(req)
+	target, err := expandTarget(req, e.effectiveBaseURL(req.BaseURL))
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (e *Executor) buildRequest(ctx context.Context, req ports.ExecutionRequest)
 	if err != nil {
 		return nil, invalidDestinationError()
 	}
-	if err := e.assertDestination(parsed, req.PathTemplate); err != nil {
+	if err := e.assertDestination(parsed, req.PathTemplate, req.BaseURL); err != nil {
 		return nil, err
 	}
 
@@ -216,10 +216,21 @@ func (e *Executor) buildRequest(ctx context.Context, req ports.ExecutionRequest)
 	return httpReq, nil
 }
 
+// effectiveBaseURL returns this request's BaseURL, falling back to the
+// executor configuration when a v0.1 caller leaves it empty. The fallback
+// preserves the v0.1 single-upstream behavior; v0.2 application callers always
+// supply the persisted Service BaseURL.
+func (e *Executor) effectiveBaseURL(requestBaseURL string) string {
+	if requestBaseURL != "" {
+		return requestBaseURL
+	}
+	return strings.TrimSpace(e.cfg.BaseURL)
+}
+
 // expandTarget builds BaseURL + PathTemplate after validating that every
 // In=path binding has exactly one non-empty value and that no path value can
 // smuggle a dot segment through percent-decoding.
-func expandTarget(req ports.ExecutionRequest) (string, error) {
+func expandTarget(req ports.ExecutionRequest, baseURL string) (string, error) {
 	pathBindings := make(map[string]struct{}, len(req.PathBindings))
 	for _, binding := range req.PathBindings {
 		if binding.In != domain.InPath {
@@ -260,7 +271,7 @@ func expandTarget(req ports.ExecutionRequest) (string, error) {
 	if !ok {
 		return "", invalidArgumentsError(messageInvalidPathValues)
 	}
-	return req.BaseURL + expanded, nil
+	return baseURL + expanded, nil
 }
 
 // replacePathPlaceholders expands "{name}" placeholders with url.PathEscape'd
@@ -303,16 +314,20 @@ func replacePathPlaceholders(template string, values map[string]string, names ma
 }
 
 // assertDestination enforces the AR-02 final-destination contract:
-// Scheme ∈ {http,https}, Host exactly equal to the configured BaseURL host,
-// no userinfo, and no "."/".." path segment in either the template or the
-// final URL (escaped and decoded forms).
-func (e *Executor) assertDestination(parsed *url.URL, template string) error {
+// Scheme ∈ {http,https}, Host exactly equal to the host of this request's
+// BaseURL, no userinfo, and no "."/".." path segment in either the template or
+// the final URL (escaped and decoded forms).
+func (e *Executor) assertDestination(parsed *url.URL, template, requestBaseURL string) error {
+	allowedHost, err := e.allowedDestinationHost(requestBaseURL)
+	if err != nil {
+		return err
+	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "http", "https":
 	default:
 		return invalidDestinationError()
 	}
-	if parsed.Host != e.baseHost {
+	if parsed.Host != allowedHost {
 		return invalidDestinationError()
 	}
 	if parsed.User != nil {
@@ -328,6 +343,29 @@ func (e *Executor) assertDestination(parsed *url.URL, template string) error {
 		return invalidDestinationError()
 	}
 	return nil
+}
+
+// allowedDestinationHost derives the host this request may reach from its
+// BaseURL. req.BaseURL is not client input: application/toolcall builds it
+// from the persisted Service BaseURL selected through the Tool's immutable
+// source Operation/SpecVersion (v0.2), or from the startup base URL (v0.1).
+// The path template and path values are appended after that base and cannot
+// replace its host. An empty request BaseURL falls back to the executor's
+// trusted configuration for v0.1 callers.
+func (e *Executor) allowedDestinationHost(requestBaseURL string) (string, error) {
+	if requestBaseURL == "" {
+		return e.baseHost, nil
+	}
+	base, err := url.Parse(requestBaseURL)
+	if err != nil || !base.IsAbs() || base.Host == "" || base.User != nil {
+		return "", invalidDestinationError()
+	}
+	switch strings.ToLower(base.Scheme) {
+	case "http", "https":
+	default:
+		return "", invalidDestinationError()
+	}
+	return base.Host, nil
 }
 
 // buildQuery converts the In=query bindings into url.Values. Only scalar

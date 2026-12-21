@@ -76,7 +76,9 @@ func NewAdapter(limits ImportLimits, guard ports.NetworkGuard) *Adapter {
 	return &Adapter{limits: limits, guard: guard}
 }
 
-// Import reads and validates one local OpenAPI document.
+// Import reads and validates one local OpenAPI document. The returned
+// SpecDocument.RawSpec is a copy of the exact bytes read from the local file
+// after limit checks (CR-V02-0002).
 //
 // limits is used when all of its fields are positive; otherwise the limits
 // given to NewAdapter are used. If neither set is valid the call fails with an
@@ -148,6 +150,7 @@ func (a *Adapter) Import(ctx context.Context, path string, limits ImportLimits) 
 		Format:             format,
 		OpenAPIVersion:     openAPIVersion,
 		Data:               spec,
+		RawSpec:            append([]byte(nil), content...),
 		SizeBytes:          int64(len(content)),
 		RemoteRefLocations: collectRemoteRefs(spec),
 	}, nil

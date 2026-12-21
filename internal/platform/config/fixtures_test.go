@@ -34,6 +34,7 @@ func TestContractFixtures(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
 			clearConfigEnv(t)
+			setTestDatabaseEnv(t)
 			_, err := loadAndValidate(t, fixturePath(tc.file))
 			if tc.wantField == "" {
 				if err != nil {
@@ -59,6 +60,7 @@ func TestCredentialFixturesNeverLeakSentinels(t *testing.T) {
 
 	t.Run("valid_effective_log", func(t *testing.T) {
 		clearConfigEnv(t)
+		setTestDatabaseEnv(t)
 		cfg, err := loadAndValidate(t, fixturePath("with-credentials.yaml"))
 		if err != nil {
 			t.Fatalf("load and validate: %v", err)
@@ -69,11 +71,34 @@ func TestCredentialFixturesNeverLeakSentinels(t *testing.T) {
 
 	t.Run("invalid_error_text", func(t *testing.T) {
 		clearConfigEnv(t)
+		setTestDatabaseEnv(t)
 		_, err := loadAndValidate(t, fixturePath("with-credentials-invalid.yaml"))
 		if err == nil {
 			t.Fatal("expected invalid configuration")
 		}
 		assertNoSentinels(t, "error text", err.Error(), sentinels)
+	})
+
+	t.Run("database_url_effective_log", func(t *testing.T) {
+		clearConfigEnv(t)
+		t.Setenv("API2MCP_DATABASE_URL", "postgres://svc:SECRET_PASSWORD_0101@127.0.0.1:5432/api2mcp?sslmode=disable&password=SECRET_KEY_0101")
+		cfg, err := loadAndValidate(t, fixturePath("with-credentials.yaml"))
+		if err != nil {
+			t.Fatalf("load and validate: %v", err)
+		}
+		effective := renderFields(cfg.EffectiveLog())
+		assertNoSentinels(t, "EffectiveLog database_url", effective, sentinels)
+	})
+
+	t.Run("database_url_invalid_error_text", func(t *testing.T) {
+		clearConfigEnv(t)
+		t.Setenv("API2MCP_DATABASE_URL", "postgres://svc:SECRET_PASSWORD_0101@/api2mcp")
+		cfg, err := loadAndValidate(t, fixturePath("valid.yaml"))
+		if err == nil {
+			t.Fatal("expected invalid configuration")
+		}
+		_ = cfg
+		assertNoSentinels(t, "error text database_url", err.Error(), sentinels)
 	})
 }
 

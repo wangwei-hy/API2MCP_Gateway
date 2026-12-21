@@ -5,6 +5,10 @@
 // v0.1: local file import (REQ-0102) -> Operation extraction (REQ-0103) ->
 // input schema conversion (REQ-0104) -> SpecSummary assembly (R-03).
 //
+// v0.2 adds Persister (persist.go): it takes an already-imported SpecDocument
+// and writes the immutable SpecVersion plus all extracted Operations inside one
+// UnitOfWork transaction, still with zero file or network access.
+//
 // It owns no I/O of its own. The local file importer is injected as an
 // ImportFunc so the application layer never depends on internal/adapter/*
 // (ADR-0002 / module-interfaces-v0.1.md §1.1). Every step is pure in-memory

@@ -751,6 +751,198 @@ func TestGoldenLogRedaction(t *testing.T) {
 	}
 }
 
+func TestEmitMapsAllTwelveDomainFields(t *testing.T) {
+	t.Parallel()
+
+	sink, buffer := newTestSink(t, testClockTS, platformlog.LevelInfo)
+	event := domain.ExecutionEvent{
+		CorrelationID:  testCorrelationID,
+		Phase:          domain.PhaseUpstream,
+		Tool:           "getPetById",
+		StartedAt:      mustParseTime(t, "2026-12-03T10:00:00.058Z"),
+		DurationMS:     42,
+		ResultStatus:   domain.ResultFailure,
+		ErrorCategory:  domain.CategoryUpstream,
+		UpstreamStatus: 502,
+		Test:           true,
+		ServerID:       "srv-1",
+		ServerName:     "sales-mcp",
+		Warning:        "NON_LOOPBACK_NO_AUTH",
+	}
+	if err := sink.Emit(context.Background(), event); err != nil {
+		t.Fatalf("Emit returned unexpected error: %v", err)
+	}
+
+	record := decodeRecord(t, singleLine(t, buffer.String()))
+	assertExactKeys(t, record,
+		"ts", "level", "correlation_id", "phase", "tool", "started_at",
+		"duration_ms", "result_status", "error_category", "upstream_status",
+		"test", "server_id", "server_name", "warning",
+	)
+	if record["test"] != true {
+		t.Fatalf("test = %v, want true", record["test"])
+	}
+	if got := record["server_id"]; got != "srv-1" {
+		t.Fatalf("server_id = %v, want srv-1", got)
+	}
+	if got := record["server_name"]; got != "sales-mcp" {
+		t.Fatalf("server_name = %v, want sales-mcp", got)
+	}
+	if got := record["warning"]; got != "NON_LOOPBACK_NO_AUTH" {
+		t.Fatalf("warning = %v, want NON_LOOPBACK_NO_AUTH", got)
+	}
+}
+
+func TestEmitOmitsZeroV02OptionalFields(t *testing.T) {
+	t.Parallel()
+
+	sink, buffer := newTestSink(t, testClockTS, platformlog.LevelInfo)
+	event := domain.ExecutionEvent{
+		CorrelationID:  testCorrelationID,
+		Phase:          domain.PhaseUpstream,
+		Tool:           "getPetById",
+		StartedAt:      testStartedAt,
+		DurationMS:     42,
+		ResultStatus:   domain.ResultSuccess,
+		UpstreamStatus: 200,
+	}
+	if err := sink.Emit(context.Background(), event); err != nil {
+		t.Fatalf("Emit returned unexpected error: %v", err)
+	}
+
+	record := decodeRecord(t, singleLine(t, buffer.String()))
+	assertExactKeys(t, record,
+		"ts", "level", "correlation_id", "phase", "tool", "started_at",
+		"duration_ms", "result_status", "upstream_status",
+	)
+	for _, key := range []string{"test", "server_id", "server_name", "warning"} {
+		if _, present := record[key]; present {
+			t.Fatalf("zero-value v0.2 field %q must be omitted: %v", key, record)
+		}
+	}
+}
+
+func TestGoldenLogV02Fields(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testUpstreamLine = "{\"correlation_id\":\"0123456789abcdef0123456789abcdef\",\"duration_ms\":42,\"level\":\"info\",\"phase\":\"upstream\",\"result_status\":\"success\",\"server_id\":\"srv-1\",\"server_name\":\"sales-mcp\",\"started_at\":\"2026-12-15T10:00:00.058Z\",\"test\":true,\"tool\":\"getPet\",\"ts\":\"2026-12-03T10:02:03.123456789Z\",\"upstream_status\":200}\n"
+		warningLine      = "{\"correlation_id\":\"warning-000000000000000000000000\",\"duration_ms\":0,\"level\":\"warn\",\"phase\":\"mcp\",\"result_status\":\"success\",\"started_at\":\"2026-12-15T09:00:00Z\",\"ts\":\"2026-12-03T10:02:03.123456789Z\",\"warning\":\"NON_LOOPBACK_NO_AUTH\"}\n"
+	)
+
+	tests := []struct {
+		name    string
+		level   platformlog.Level
+		event   domain.ExecutionEvent
+		expects string
+	}{
+		{
+			name:  "test upstream success with server dimension",
+			level: platformlog.LevelInfo,
+			event: domain.ExecutionEvent{
+				CorrelationID:  testCorrelationID,
+				Phase:          domain.PhaseUpstream,
+				Tool:           "getPet",
+				StartedAt:      mustParseTime(t, "2026-12-15T10:00:00.058Z"),
+				DurationMS:     42,
+				ResultStatus:   domain.ResultSuccess,
+				UpstreamStatus: 200,
+				Test:           true,
+				ServerID:       "srv-1",
+				ServerName:     "sales-mcp",
+			},
+			expects: testUpstreamLine,
+		},
+		{
+			name:  "non-loopback warning",
+			level: platformlog.LevelWarn,
+			event: domain.ExecutionEvent{
+				CorrelationID: "warning-000000000000000000000000",
+				Phase:         domain.PhaseMCP,
+				StartedAt:     mustParseTime(t, "2026-12-15T09:00:00Z"),
+				DurationMS:    0,
+				ResultStatus:  domain.ResultSuccess,
+				Warning:       "NON_LOOPBACK_NO_AUTH",
+			},
+			expects: warningLine,
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink, buffer := newTestSink(t, testClockTS, tt.level)
+			if err := sink.Emit(context.Background(), tt.event); err != nil {
+				t.Fatalf("Emit returned unexpected error: %v", err)
+			}
+			if got := buffer.String(); got != tt.expects {
+				t.Fatalf("golden mismatch:\n got: %q\nwant: %q", got, tt.expects)
+			}
+		})
+	}
+}
+
+func TestEmitV02StringFieldsAreRedactedAtEveryLevel(t *testing.T) {
+	t.Parallel()
+
+	levels := []platformlog.Level{
+		platformlog.LevelDebug,
+		platformlog.LevelInfo,
+		platformlog.LevelWarn,
+		platformlog.LevelError,
+	}
+	for _, level := range levels {
+		level := level
+		t.Run(level.String(), func(t *testing.T) {
+			t.Parallel()
+
+			sink, buffer := newTestSink(t, testClockTS, level)
+			event := domain.ExecutionEvent{
+				CorrelationID: testCorrelationID,
+				Phase:         domain.PhaseUpstream,
+				Tool:          "getPet",
+				StartedAt:     testStartedAt,
+				DurationMS:    1,
+				ResultStatus:  domain.ResultSuccess,
+				Test:          true,
+				ServerID:      "Bearer SECRET_SERVER_ID_0107",
+				ServerName:    "Bearer SECRET_SERVER_NAME_0107",
+				Warning:       "Bearer SECRET_WARNING_0107",
+			}
+			if err := sink.Emit(context.Background(), event); err != nil {
+				t.Fatalf("Emit returned unexpected error: %v", err)
+			}
+
+			output := buffer.String()
+			for _, forbidden := range []string{
+				"SECRET_SERVER_ID_0107",
+				"SECRET_SERVER_NAME_0107",
+				"SECRET_WARNING_0107",
+			} {
+				if strings.Contains(output, forbidden) {
+					t.Fatalf("%s output leaked %q: %s", level.String(), forbidden, output)
+				}
+			}
+
+			record := decodeRecord(t, singleLine(t, output))
+			if record["test"] != true {
+				t.Fatalf("test = %v, want true", record["test"])
+			}
+			for _, key := range []string{"server_id", "server_name", "warning"} {
+				value, ok := record[key].(string)
+				if !ok || value == "" {
+					t.Fatalf("%s = %v, want a non-empty string", key, record[key])
+				}
+				if strings.Contains(value, "SECRET_") {
+					t.Fatalf("%s = %q still contains a credential", key, value)
+				}
+			}
+		})
+	}
+}
+
 // ---- helpers -------------------------------------------------------------
 
 func validSuccessEvent() domain.ExecutionEvent {

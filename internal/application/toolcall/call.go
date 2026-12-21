@@ -920,6 +920,13 @@ func stringifyScalar(value any) (string, bool) {
 // json.Marshal of the fixed struct keeps field order deterministic; Body is
 // encoded by encoding/json, which sorts object keys.
 func encodeCallResult(result ports.ExecutionResult) ([]Content, error) {
+	return encodeCallResultBody(result, result.Body)
+}
+
+// encodeCallResultBody renders the same stable envelope as encodeCallResult
+// while substituting the body produced by runtime output mapping
+// (CR-V02-0009). Empty results keep the null body / empty:true envelope.
+func encodeCallResultBody(result ports.ExecutionResult, mappedBody any) ([]Content, error) {
 	type envelope struct {
 		Status int  `json:"status"`
 		Body   any  `json:"body"`
@@ -928,7 +935,7 @@ func encodeCallResult(result ports.ExecutionResult) ([]Content, error) {
 
 	var body any
 	if !result.Empty {
-		body = result.Body
+		body = mappedBody
 	}
 	payload, err := json.Marshal(envelope{
 		Status: result.StatusCode,

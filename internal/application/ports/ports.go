@@ -94,6 +94,17 @@ type ExecutionEventSink interface {
 	Emit(ctx context.Context, e domain.ExecutionEvent) error
 }
 
+// OperationEventSink receives v0.2 management operation logs
+// (log-fields-v0.2.md §5, DD-v0.2.md §9, CR-V02-0011).
+//
+// Operation logs are internal structured logs, not the v0.3 audit table, and
+// carry no user subject field. A write failure must never fail the management
+// operation: callers treat it as a degraded log write. Implementations must
+// redact every value before writing, including Base URLs.
+type OperationEventSink interface {
+	EmitOperation(ctx context.Context, e domain.OperationEvent) error
+}
+
 // CorrelationSupplier creates the 128-bit random correlation ID for one
 // tools/call invocation (module-interfaces-v0.1.md §2.3).
 //
@@ -116,4 +127,197 @@ type CorrelationSupplier interface {
 type NetworkGuard interface {
 	Dial(ctx context.Context, network, addr string) error
 	Resolve(ctx context.Context, host string) error
+}
+
+// Page is the zero-based pagination window used by v0.2 repository ports.
+// Offset must be >= 0; Limit <= 0 asks the repository for its default page
+// size. Implementations clamp invalid values rather than failing so callers
+// can safely pass DTO pagination input.
+type Page struct {
+	Offset int
+	Limit  int
+}
+
+// ListQuery filters ApiService listings. Search matches name, description or
+// base URL case-insensitively; empty Status means no status filter.
+type ListQuery struct {
+	Search string
+	Status domain.ServiceStatus
+	Page   Page
+}
+
+// OperationFilter filters Operation listings within one SpecVersion. Search
+// matches path, operation ID, summary or description case-insensitively;
+// empty Method means no method filter; UnsupportedOnly keeps only operations
+// carrying at least one diagnostic marker.
+type OperationFilter struct {
+	Search          string
+	Method          string
+	UnsupportedOnly bool
+}
+
+// DraftFilter filters ToolDraft listings. Empty fields mean no filter.
+type DraftFilter struct {
+	ServerID      string
+	SpecVersionID string
+	OperationID   string
+	Status        domain.ToolStatus
+	Search        string
+}
+
+// Reference describes one resource that references a resource pending
+// deletion. It is used by application-layer REFERENCE_IN_USE checks.
+type Reference struct {
+	Kind string
+	ID   string
+	Name string
+}
+
+// SubjectPlaceholder is the reserved subject shape for the v0.2 no-op
+// AuthorizationPolicy. v0.2 has no user system or RBAC; it carries no
+// credentials and must never be used to fabricate authorization behavior.
+type SubjectPlaceholder struct {
+	ID string
+}
+
+// Action is the reserved action identifier passed to AuthorizationPolicy.
+type Action string
+
+// ApiServiceRepository persists ApiService records (module-interfaces-v0.2
+// §2). Repositories execute queries and writes only; authorization and
+// business invariants (uniqueness, reference checks, state transitions) are
+// enforced in the application layer.
+type ApiServiceRepository interface {
+	Create(ctx context.Context, s *domain.ApiService) error
+	Get(ctx context.Context, id string) (*domain.ApiService, error)
+	List(ctx context.Context, q ListQuery) ([]domain.ApiService, int, error)
+	Update(ctx context.Context, s *domain.ApiService) error
+	Delete(ctx context.Context, id string) error
+}
+
+// SpecVersionRepository persists immutable SpecVersion records.
+type SpecVersionRepository interface {
+	Create(ctx context.Context, v *domain.SpecVersion) error
+	Get(ctx context.Context, id string) (*domain.SpecVersion, error)
+	List(ctx context.Context, serviceID string) ([]domain.SpecVersion, error)
+	Exists(ctx context.Context, serviceID, version string) (bool, error)
+	References(ctx context.Context, id string) ([]Reference, error)
+}
+
+// OperationRepository provides read access to extracted operations and batch
+// write access used by import persistence. CreateBatch is exposed both
+// directly and through Repositories.Operations inside UnitOfWork.Within so
+// the import orchestration can persist every extracted operation atomically.
+type OperationRepository interface {
+	List(ctx context.Context, specVersionID string, f OperationFilter, p Page) ([]domain.Operation, int, error)
+	Get(ctx context.Context, id string) (*domain.Operation, error)
+	// CreateBatch inserts ops for specVersionID in one batch (import
+	// persistence, REQ-0202/0203/0210, CR-V02-0002). An empty ops slice is a
+	// no-op; failures are mapped by the repository (DATABASE_UNAVAILABLE etc.)
+	// and callers rely on UnitOfWork.Within for rollback. Every inserted
+	// operation is owned by specVersionID regardless of the per-operation
+	// SpecVersionID value.
+	CreateBatch(ctx context.Context, specVersionID string, ops []domain.Operation) error
+}
+
+// ToolRepository persists Tool drafts and immutable published versions.
+type ToolRepository interface {
+	CreateDraft(ctx context.Context, d *domain.ToolDraft) error
+	GetDraft(ctx context.Context, id string) (*domain.ToolDraft, error)
+	ListDrafts(ctx context.Context, f DraftFilter, p Page) ([]domain.ToolDraft, int, error)
+	UpdateDraft(ctx context.Context, d *domain.ToolDraft) error
+	DeleteDraft(ctx context.Context, id string) error
+	ExistsByName(ctx context.Context, serverID, name string) (bool, error)
+	CreatePublishedVersion(ctx context.Context, version *domain.PublishedToolVersion) error
+	LatestPublished(ctx context.Context, toolID string) (*domain.PublishedToolVersion, error)
+	References(ctx context.Context, draftID string) ([]Reference, error)
+}
+
+// McpServerRepository persists McpServer records and Server-Tool
+// associations.
+type McpServerRepository interface {
+	Create(ctx context.Context, s *domain.McpServer) error
+	Get(ctx context.Context, id string) (*domain.McpServer, error)
+	GetByEndpoint(ctx context.Context, endpoint string) (*domain.McpServer, error)
+	List(ctx context.Context, p Page) ([]domain.McpServer, int, error)
+	ExistsByName(ctx context.Context, name string) (bool, error)
+	ExistsByEndpoint(ctx context.Context, endpoint string) (bool, error)
+	Update(ctx context.Context, s *domain.McpServer) error
+	Delete(ctx context.Context, id string) error
+	// Associate records a Server-Tool association only. Business invariants
+	// (Tool state, per-server name uniqueness) are decided by the application
+	// layer.
+	Associate(ctx context.Context, serverID, toolID string) error
+	// ExistsNameInServer reports whether the server already has an associated
+	// Tool with the given name; the application decides NAME_CONFLICT.
+	ExistsNameInServer(ctx context.Context, serverID, name string) (bool, error)
+	Associations(ctx context.Context, serverID string) ([]domain.ServerToolAssociation, error)
+	// DissolveOnDisable is the optional disable-time association hook. The
+	// only authority for visibility is ToolDraft.Status; historical
+	// association rows are retained in v0.2 (A2-ARCH-10).
+	DissolveOnDisable(ctx context.Context, toolID string) error
+}
+
+// ParameterMappingRepository persists the parameter mappings owned by one
+// Tool draft (REQ-0205, module-interfaces-v0.2 §2, CR-V02-0003).
+// Replace atomically replaces the full mapping set for draftID: an empty slice
+// clears the existing set. Validation of mapping semantics (unsupported
+// locations, sensitive names, CredentialRefID format) stays in the application
+// layer; the repository only persists and returns domain values.
+type ParameterMappingRepository interface {
+	List(ctx context.Context, draftID string) ([]domain.ParameterMapping, error)
+	Replace(ctx context.Context, draftID string, ms []domain.ParameterMapping) error
+}
+
+// OutputMappingRepository persists the output mappings owned by one Tool draft
+// (REQ-0206, module-interfaces-v0.2 §2, CR-V02-0003). Replace atomically
+// replaces the full mapping set for draftID: an empty slice clears the existing
+// set. Mapping semantics (paths, rename uniqueness, sensitivity policy) stay in
+// the application layer.
+type OutputMappingRepository interface {
+	List(ctx context.Context, draftID string) ([]domain.OutputMapping, error)
+	Replace(ctx context.Context, draftID string, ms []domain.OutputMapping) error
+}
+
+// Repositories bundles the v0.2 repository ports. A UnitOfWork supplies a
+// bundle whose operations all share one transaction.
+type Repositories struct {
+	Services          ApiServiceRepository
+	Specs             SpecVersionRepository
+	Operations        OperationRepository
+	Tools             ToolRepository
+	ParameterMappings ParameterMappingRepository
+	OutputMappings    OutputMappingRepository
+	Servers           McpServerRepository
+}
+
+// UnitOfWork defines the transaction boundary. A failed fn rolls back every
+// write performed through repos; a successful fn commits. All queries and
+// writes inside fn share the same transaction context.
+type UnitOfWork interface {
+	Within(ctx context.Context, fn func(repos Repositories) error) error
+}
+
+// RepositoryProvider is an optional UnitOfWork extension (CR-V02-0007): a
+// transaction-free repository bundle for single-row, read-only management
+// queries. Implementations must return repositories whose reads are safe
+// outside a transaction; nil means the unit of work only supports Within.
+type RepositoryProvider interface {
+	Repos() Repositories
+}
+
+// AuthorizationPolicy is the v0.2 no-op authorization placeholder
+// (FR-0207-7/V2R-15). A non-no-op policy is deferred to v0.3 and must cover
+// test calls as well as production calls.
+type AuthorizationPolicy interface {
+	Check(ctx context.Context, subject SubjectPlaceholder, action Action) (bool, error)
+}
+
+// NoopAuthorizationPolicy is the v0.2 placeholder policy: it never denies a
+// call and never fabricates authorization errors.
+type NoopAuthorizationPolicy struct{}
+
+// Check always allows the action.
+func (NoopAuthorizationPolicy) Check(context.Context, SubjectPlaceholder, Action) (bool, error) {
+	return true, nil
 }

@@ -2,18 +2,70 @@
 
 API2MCP Gateway 将企业已有的 REST API 转换为**可设计、可治理、可持续维护的 MCP Tools**。它面向的不是一次性脚本，而是一条可追踪的转换链路：OpenAPI 文档导入、Operation 提取、输入 Schema 转换、不可变 ToolCatalog、MCP 运行时、上游 REST 执行与统一脱敏日志。
 
-本仓库当前交付的是 **v0.1 技术原型**，范围仅对应 PRD 第 2 章的 REQ-0101～REQ-0107，用于验证核心链路与安全边界。v0.1 默认只监听本机回环、没有认证与持久化，**不适用于生产环境或承载真实业务流量**。
+本仓库当前交付 **v0.2 核心产品**：在 v0.1 原型链路之上增加了**管理后台（Web UI + 管理 JSON API）、PostgreSQL 持久化（Ent 幂等迁移）、Tool 草稿/参数与输出映射/测试台/发布停用、多 MCP Server 路径路由与 Docker Compose 一键部署**。默认只监听本机回环、没有认证，**不适用于生产环境或暴露到不可信网络**（这是 v0.2 的显式风险接受，ADR-0017）。v0.1 时代的内存原型行为仍保留为启动期兼容链路（`spec_file_path` 启动导入）。
 
 ## 1. 项目定位
 
-- **领域区分**：OpenAPI Operation 与 MCP Tool 不是同一个概念。Operation 描述上游 REST 能力；Tool 是经过筛选、转换、校验并暴露给 MCP Client 的调用契约。
-- **产品目标**：让 Tool 的生成过程可设计、可审计、可治理；已发布的 Tool Version 应不可变，变更应可追踪。
-- **v0.1 原型目标**：打通「本地 OpenAPI 导入 → Operation 提取 → JSON Schema 转换 → 内存 ToolCatalog → MCP Streamable HTTP → 上游 REST 调用 → 结构化脱敏日志 → 本地启动」的最小闭环，并用真实 MCP Client 与 Spring Boot 示例 API 做端到端验证。
-- **v0.1 边界**：只验证单进程、单 Spec、内存状态、默认回环监听的本地原型；不包含生产治理能力。
+- **领域区分**：OpenAPI Operation 与 MCP Tool 不是同一个概念。Operation 描述上游 REST 能力；Tool 是经过设计、校验并发布给 MCP Client 的调用契约，**已发布 Tool Version 内容不可变**。
+- **产品目标**：让 Tool 的生成过程可设计、可审计、可治理；变更可追踪；管理状态经 PostgreSQL 持久化并在重启后保留。
+- **v0.2 范围**（REQ-0201～0211）：管理后台四页面（Dashboard / API Registry / Tool Designer / MCP Server）、API Service 与 Spec Version 管理、Operation 浏览、Tool 草稿设计、参数映射（四类位置 + 隐藏占位）、输出映射、测试台（与生产共用执行链路并带 `test` 标记）、发布/停用（不可变快照）、多 Server Endpoint 路由与 Client 连接说明（无凭据）、Compose 部署。
+- **v0.2 非目标**：认证/RBAC/凭证加密（v0.3）、OIDC/版本治理/审批（v0.5）、多租户/完整 SSRF（v0.8）。
+- **v0.1 历史边界**（保留为兼容链路）：单进程、单启动 Spec、默认回环监听的本地原型；该链路的导入/转换/调用/脱敏行为在 v0.2 中继续作为回归基线。
 
-## 2. v0.1 范围与非目标
+## 2. Docker Compose 部署（v0.2，REQ-0211）
 
-### 2.1 已实现范围（REQ-0101～REQ-0107）
+### 2.1 一键启动
+
+前置条件：Docker Compose v2.x；无需本地 Go/数据库。
+
+```powershell
+# 1. 准备环境变量（必填项无默认值，不生成默认密码）
+Copy-Item .env.example .env
+# 编辑 .env：至少修改 POSTGRES_PASSWORD（占位 CHANGE_ME）；
+# API2MCP_UPSTREAM_BASE_URL 默认指向宿主机回环的示例 API（9090 端口）。
+
+# 2. 启动（Gateway 等待 PostgreSQL healthy 后才启动）
+docker compose up -d
+
+# 3. 就绪检查
+curl http://127.0.0.1:8080/healthz   # {"status":"ok"}
+```
+
+启动后可访问：
+
+- **管理后台**：`http://127.0.0.1:8080/`（Dashboard / API Registry / Tool Designer / MCP Server）。
+- **管理 JSON API**：`http://127.0.0.1:8080/api/v1/*`。
+- **健康探针**：`http://127.0.0.1:8080/healthz`。
+- **MCP Endpoint**：`http://127.0.0.1:8080/mcp/{server-path}`（在 MCP Server 页创建后按 Endpoint 访问）。
+- 启动期自动执行幂等迁移（`migrate_on_start=true`）；迁移失败即启动失败，不会退化到内存状态。
+
+### 2.2 停止、重启与数据保留（务必阅读）
+
+| 操作 | 命令 | 数据结果 |
+|---|---|---|
+| 停止并移除容器 | `docker compose down` | **命名卷 `pgdata` 保留，全部管理数据不丢** |
+| 仅重启容器 | `docker compose restart` | 数据保留 |
+| 停机后重新启动 | `docker compose up -d` | 数据保留（卷仍在） |
+| **删除卷（丢数据）** | `docker compose down -v` | **⚠️ 删除 `pgdata` 卷：服务/Spec/Tool 草稿/已发布版本/Server 及关联全部丢失，且不可恢复** |
+
+> **警告**：只有显式执行 `docker compose down -v`（或手动删除卷）才会丢数据。日常 `down`/`restart`/`up -d` 均保留数据。删卷前请自行备份数据库。
+
+### 2.3 凭据注入与安全边界
+
+- **Compose 文件不含明文密码**：数据库凭据经 `${POSTGRES_*}` 从 `.env` 注入；`.env` 已被 `.gitignore` 忽略，绝不提交仓库。
+- **缺必需变量启动失败并明确提示**（如 `POSTGRES_PASSWORD` 未设置），不会生成默认密码。
+- **v0.2 不读取、不校验任何「主密钥」变量**：缺少它不影响启动（凭证加密属 v0.3）。
+- **端口边界**：宿主机端口映射默认仅绑定本机回环 `127.0.0.1:8080`。容器内网关监听 `0.0.0.0:8080`（由宿主机回环映射限制外部可达），因此启动日志会输出固定警示「v0.2 无认证，不得暴露不可信网络」（`warning=NON_LOOPBACK_NO_AUTH`，不受日志级别过滤）——这是容器部署的预期提示。若把宿主端口映射改绑 `0.0.0.0`，将把无认证的管理后台与 MCP 暴露到网络，必须显式评估风险。
+- **镜像**：多阶段构建（`golang:1.27-alpine` → `alpine:3.21`），CGO 关闭、非 root 用户运行；`.dockerignore` 确保凭据、环境文件与本地证据不进入构建上下文与镜像。
+- **自有 Spec**：镜像内置示例 petstore（`/spec/petstore.json`）。使用自有文档时挂载卷（如 `./specs:/spec:ro`）并设置 `API2MCP_SPEC_FILE_PATH`。
+
+### 2.4 日志脱敏
+
+启动与运行日志均为每行一条 JSON，经统一脱敏：数据库密码、`Authorization`/`Cookie`/API Key/Token 及凭证形态字符串替换为 `[REDACTED]`；`debug` 级别同样脱敏；启动日志中 `database_url` 仅输出掩码后的 DSN。
+
+## 3. v0.1 范围与非目标（历史）
+
+### 3.1 已实现范围（REQ-0101～REQ-0107）
 
 | 需求 | 能力 | v0.1 实现要点 |
 |---|---|---|
@@ -25,7 +77,7 @@ API2MCP Gateway 将企业已有的 REST API 转换为**可设计、可治理、�
 | REQ-0106 | REST 执行适配器 | GET/POST 映射；Path/Query/Header/Body 绑定；目的地与 Method 受约束；超时、响应体上限、3xx 不跟随、不自动重试 |
 | REQ-0107 | 结构化日志 | 固定 10 字段；四阶段事件；同一调用共享 `correlation_id`；所有输出统一脱敏 |
 
-### 2.2 明确不实现（v0.1 非目标）
+### 3.2 明确不实现（v0.1 非目标）
 
 以下能力**不在 v0.1 范围内**，仓库中也不存在对应实现，不得从本 README 推断其已可用：
 
@@ -36,7 +88,7 @@ API2MCP Gateway 将企业已有的 REST API 转换为**可设计、可治理、�
 - 完整 SSRF 防护。v0.1 已做目的地断言、3xx 不跟随、远程 `$ref` 零网络等局部约束；DNS Rebinding、私网/链路本地/云元数据地址的系统性防护**延后至 v0.8**。
 - 持久化、数据库、Ent 迁移、Metrics/Trace、热加载、多实例部署。
 
-## 3. 技术基线
+## 3. 技术基线（历史，v0.1）
 
 | 组件 | v0.1 选型 | 说明 |
 |---|---|---|
@@ -48,25 +100,34 @@ API2MCP Gateway 将企业已有的 REST API 转换为**可设计、可治理、�
 | 配置 | YAML / JSON + 环境变量 | `gopkg.in/yaml.v3 v3.0.1`；环境变量覆盖文件同名项 |
 | 数据库 / ORM | PostgreSQL / Ent（**后续里程碑**） | v0.1 未引入数据库或 Ent；全部状态在内存，进程退出即失效 |
 
+> 上表为 v0.1 历史基线。v0.2 已引入 PostgreSQL 18 + Ent v0.14.6（九个 Schema、幂等迁移）与管理后台；组件选型其余不变。
+
 ## 4. 目录结构速览
 
 ```text
 API2MCP_Gateway/
-├─ cmd/gateway/                 # main.go：唯一组合根；加载配置、导入、装配、启动与优雅关闭
+├─ cmd/gateway/                 # main.go：唯一组合根；配置→PostgreSQL 连接/迁移→Ent 仓储→用例→同端口多 handler
 ├─ internal/
 │  ├─ domain/                   # 领域实体、错误与不变量；不依赖 HTTP/Ent/MCP 传输
-│  ├─ application/              # 用例编排：importpipeline、extractor、schemaconv、toolcall
-│  ├─ adapter/                  # openapi（本地导入）、mcp（Streamable HTTP）、rest（上游执行）、logging
+│  ├─ application/              # 用例编排：service/browsing/design/mapping/publish/servermgmt/
+│  │                            #   adminquery/testworkbench/toolcall/importpipeline/schemaconv/extractor
+│  ├─ adapter/
+│  │  ├─ httpapi/               # 管理 JSON API（/api/v1/*）
+│  │  ├─ web/                   # 管理后台（embed 静态 SPA，/ui + /assets）
+│  │  ├─ mcp/                   # Streamable HTTP + 多 Server 路径路由 + /healthz
+│  │  ├─ persistence/ent/       # Ent 仓储/UnitOfWork/幂等迁移
+│  │  ├─ openapi/               # 本地导入；rest/ 上游执行；logging/ 脱敏日志
 │  └─ platform/                 # config、logging、redact、correlation
-├─ ent/schema/                  # 规划中的 Ent Schema；v0.1 未引入（目录尚不存在）
+├─ ent/schema/                  # 九个 Ent Schema（数据模型定义源）
+├─ Dockerfile / docker-compose.yml / .env.example   # Compose 一键部署（REQ-0211）
 ├─ examples/
 │  ├─ mcp-client/               # 基于官方 SDK 的真实 MCP Client 示例
 │  └─ spring-boot-sample/       # 本地示例上游 REST API（默认端口 9090）
-├─ config/example.yaml          # 14 项示例配置
+├─ config/example.yaml          # v0.2 全量示例配置
 └─ testdata/                    # openapi、golden、e2e、config 测试夹具
 ```
 
-## 5. 快速开始
+## 5. 快速开始（本机二进制方式；Compose 方式见第 2 节）
 
 ### 5.1 前置条件
 
@@ -109,16 +170,17 @@ cd ../..
 
 ### 5.4 启动网关（端口 8080）
 
+v0.2 启动前需要一个可用的 PostgreSQL：把 `config/example.yaml` 的 `database_url` 改为本机实例（或用 `API2MCP_DATABASE_URL` 环境变量覆盖，推荐，避免凭据落盘）。首次启动会自动执行幂等迁移（`migrate_on_start: true`）。**更简单的方式是第 2 节的 Docker Compose**，无需本机安装 PostgreSQL。
+
 ```powershell
+$env:API2MCP_DATABASE_URL = 'postgres://user:pass@127.0.0.1:5432/api2mcp?sslmode=disable'
 .\gateway.exe -config config/example.yaml
 ```
 
 启动成功后：
 
-- HTTP 服务监听 `127.0.0.1:8080`（默认回环）。
-- 健康检查：`GET http://127.0.0.1:8080/healthz`。
-- MCP Endpoint：`http://127.0.0.1:8080/mcp`。
-- 启动日志为每行一条 JSON，包含生效配置、`operation_count`、`tool_count`、`warning_count` 等；不输出未知键、凭据或告警原文。
+- HTTP 服务监听 `127.0.0.1:8080`（默认回环）：管理后台 `/`、管理 API `/api/v1/*`、MCP `/mcp/{server-path}`、健康探针 `/healthz` 共用同一端口。
+- 启动日志为每行一条 JSON，包含全部生效配置（`database_url` 脱敏掩码）、`operation_count`、`tool_count`、`warning_count` 等；不输出未知键、凭据或告警原文。
 
 就绪检查：
 
@@ -128,6 +190,8 @@ curl http://127.0.0.1:8080/healthz
 ```
 
 `/healthz` 仅接受 `GET`；其他方法返回 `405` 且带 `Allow: GET`。
+
+数据库不可用时管理操作返回 `503 DATABASE_UNAVAILABLE`，网关**不会退化为内存状态**；启动时数据库不可达则直接启动失败。
 
 ### 5.5 用真实 MCP Client 连接并调用
 
@@ -172,13 +236,15 @@ go run ./examples/mcp-client -tool createPet -args '{\"id\":\"9\",\"name\":\"Rex
 
 ## 6. 配置
 
-v0.1 共 **14 项配置**，各项的示例值见 `config/example.yaml`。
+v0.2 共 **23 项配置**（v0.1 的 14 项 + v0.2 新增 9 项），完整示例见 `config/example.yaml`；权威定义见 `docs/design/contracts/config-v0.2.md`（本地文档，不入 Git）。
 
 - 来源：配置文件（YAML/JSON，`-config` 指定）和/或环境变量。
 - 环境变量命名：`API2MCP_` + 字段名大写下划线，例如 `listen_address` → `API2MCP_LISTEN_ADDRESS`。
 - 环境变量覆盖配置文件同名项；未知配置键被忽略，不进入日志或启动输出。
-- **必填项只有两项**：`upstream_base_url`、`spec_file_path`；其余项有契约默认值。
-- **不存在认证、租户或权限配置项**。v0.1 没有产品认证功能，不要按生产认证产品的思路填写配置。
+- **必填项三项**：`upstream_base_url`、`spec_file_path`、`database_url`（v0.2 新增，无默认值）；其余项有契约默认值。
+- **不存在认证、租户或权限配置项**。v0.2 没有产品认证功能（显式风险接受），也不要按生产认证产品的思路填写配置。
+
+### 6.1 v0.1 继承项（14 项）
 
 | # | 配置项 | 契约默认值 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -195,13 +261,27 @@ v0.1 共 **14 项配置**，各项的示例值见 `config/example.yaml`。
 | 11 | `schema_max_nodes` | `10000` | 否 | Schema 节点数上限（防引用炸弹） |
 | 12 | `mcp_max_request_bytes` | `1048576`（1 MiB） | 否 | MCP 请求体上限 |
 | 13 | `upstream_max_response_bytes` | `10485760`（10 MiB） | 否 | 上游响应体上限 |
-| 14 | `redirect_policy` | `deny` | 否 | v0.1 仅接受 `deny`，不跟随重定向 |
+| 14 | `redirect_policy` | `deny` | 否 | 仅接受 `deny`，不跟随重定向 |
+
+### 6.2 v0.2 新增项（9 项）
+
+| # | 配置项 | 契约默认值 | 必填 | 说明 |
+|---|---|---|---|---|
+| 15 | `api_base_path` | `/api/v1` | 否 | 管理 JSON API 前缀（保留路径） |
+| 16 | `ui_base_path` | `/ui` | 否 | 管理后台 UI 前缀（保留路径） |
+| 17 | `mcp_path_prefix` | `/mcp` | 否 | 各 MCP Server Endpoint 挂此前缀下 |
+| 18 | `database_url` | 无 | **是** | PostgreSQL DSN；**敏感项**，日志仅输出脱敏掩码 |
+| 19 | `db_max_conns` | `10` | 否 | 连接池上限 |
+| 20 | `db_connect_timeout` | `5s` | 否 | 数据库连接超时 |
+| 21 | `db_query_timeout` | `10s` | 否 | 数据库查询/事务超时 |
+| 22 | `admin_max_request_bytes` | `1048576`（1 MiB） | 否 | 管理 API 请求体上限（上传 Spec 走 `spec_max_bytes`） |
+| 23 | `migrate_on_start` | `true` | 否 | 启动时执行幂等迁移；失败即启动失败 |
 
 默认回环与无认证边界：
 
 - 默认 `listen_address = 127.0.0.1:8080`，只监听本机回环地址。
-- 若改为 `0.0.0.0:8080`、`[::]:8080` 或空主机 `:8080`，启动时**无论日志级别如何都会输出**警示：`v0.1 无认证，不得暴露于不可信网络`。
-- **不得**将 v0.1 暴露于公网、不可信网络或开放安全组的云主机。
+- 若改为 `0.0.0.0:8080`、`[::]:8080` 或空主机 `:8080`，启动时**无论日志级别如何都会输出**警示：`v0.2 无认证，不得暴露不可信网络`（`warning=NON_LOOPBACK_NO_AUTH`）。
+- **不得**将 v0.2 暴露于公网、不可信网络或开放安全组的云主机。
 
 启动失败时，网关会以 `INVALID_CONFIG` 输出配置字段名与原因，按提示修正即可。
 

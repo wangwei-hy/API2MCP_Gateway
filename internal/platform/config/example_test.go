@@ -57,6 +57,7 @@ func TestExampleConfigMatchesContract(t *testing.T) {
 	want := Default()
 	want.UpstreamBaseURL = "http://127.0.0.1:9090"
 	want.SpecFilePath = "testdata/openapi/petstore.json"
+	want.DatabaseURL = exampleDatabaseURL
 	if !reflect.DeepEqual(*cfg, want) {
 		t.Fatalf("example config = %#v, want defaults %#v", *cfg, want)
 	}
@@ -93,23 +94,39 @@ func TestEnvExampleListsAllKeys(t *testing.T) {
 		t.Fatalf("scan .env.example: %v", err)
 	}
 
-	want := make([]string, 0, len(envBindings()))
+	// .env.example is owned by T-V02-14. Every key it contains must be a known
+	// binding, and every v0.1 binding must still be present, so the coverage
+	// and typo detection stay intact. Since T-V02-14 the required keys carry
+	// documented Compose defaults (config-v0.2.md: no value is generated; the
+	// operator edits .env), so presence is asserted rather than emptiness.
+	known := make(map[string]bool, len(envBindings()))
 	for _, binding := range envBindings() {
-		want = append(want, binding.name)
+		known[binding.name] = true
 	}
-	sort.Strings(want)
-	got := make([]string, 0, len(values))
 	for name := range values {
-		got = append(got, name)
+		if !known[name] {
+			t.Fatalf(".env.example contains unknown key %q", name)
+		}
 	}
-	sort.Strings(got)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf(".env.example keys = %v, want %v", got, want)
+	v01Fields := map[string]bool{
+		fieldListenAddress: true, fieldLogLevel: true, fieldMCPEndpoint: true,
+		fieldHealthEndpoint: true, fieldUpstreamBaseURL: true, fieldConnectTimeout: true,
+		fieldRequestTimeout: true, fieldSpecFilePath: true, fieldSpecMaxBytes: true,
+		fieldSchemaMaxDepth: true, fieldSchemaMaxNodes: true, fieldMCPMaxRequestBytes: true,
+		fieldUpstreamMaxResponseBytes: true, fieldRedirectPolicy: true,
 	}
-	if value, ok := values[EnvPrefix+"UPSTREAM_BASE_URL"]; !ok || value != "" {
-		t.Fatalf("required API2MCP_UPSTREAM_BASE_URL must be present and empty, got %q (present=%v)", value, ok)
+	for _, binding := range envBindings() {
+		if !v01Fields[binding.field] {
+			continue
+		}
+		if _, ok := values[binding.name]; !ok {
+			t.Fatalf(".env.example is missing v0.1 key %q", binding.name)
+		}
 	}
-	if value, ok := values[EnvPrefix+"SPEC_FILE_PATH"]; !ok || value != "" {
-		t.Fatalf("required API2MCP_SPEC_FILE_PATH must be present and empty, got %q (present=%v)", value, ok)
+	if value, ok := values[EnvPrefix+"UPSTREAM_BASE_URL"]; !ok || strings.TrimSpace(value) == "" {
+		t.Fatalf("required API2MCP_UPSTREAM_BASE_URL must be present and non-empty, got %q (present=%v)", value, ok)
+	}
+	if value, ok := values[EnvPrefix+"SPEC_FILE_PATH"]; !ok || strings.TrimSpace(value) == "" {
+		t.Fatalf("required API2MCP_SPEC_FILE_PATH must be present and non-empty, got %q (present=%v)", value, ok)
 	}
 }

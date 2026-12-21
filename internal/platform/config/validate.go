@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// Validate applies the fail-fast rules from config-v0.1.md §2 and §6.
-// It is deterministic, side-effect free and performs no network access.
+// Validate applies the fail-fast rules from config-v0.1.md §2 and §6 and
+// config-v0.2.md §2/§3. It is deterministic, side-effect free and performs no
+// network access.
 func (c *Config) Validate() error {
 	if c == nil {
 		return newFieldError(fieldConfigFile, "configuration is nil")
@@ -57,6 +58,30 @@ func (c *Config) Validate() error {
 	}
 	if c.RedirectPolicy != DefaultRedirectPolicy {
 		return newFieldError(fieldRedirectPolicy, `must be "deny" in v0.1`)
+	}
+	if err := validateEndpoint(fieldAPIBasePath, c.APIBasePath); err != nil {
+		return err
+	}
+	if err := validateEndpoint(fieldUIBasePath, c.UIBasePath); err != nil {
+		return err
+	}
+	if err := validateEndpoint(fieldMCPPathPrefix, c.MCPPathPrefix); err != nil {
+		return err
+	}
+	if err := validateDatabaseURL(c.DatabaseURL); err != nil {
+		return err
+	}
+	if c.DBMaxConns <= 0 {
+		return newFieldError(fieldDBMaxConns, "must be greater than zero")
+	}
+	if err := validatePositiveDuration(fieldDBConnectTimeout, c.DBConnectTimeout); err != nil {
+		return err
+	}
+	if err := validatePositiveDuration(fieldDBQueryTimeout, c.DBQueryTimeout); err != nil {
+		return err
+	}
+	if c.AdminMaxRequestBytes <= 0 {
+		return newFieldError(fieldAdminMaxRequestBytes, "must be greater than zero")
 	}
 	return nil
 }
@@ -126,4 +151,128 @@ func validatePositiveDuration(field string, value time.Duration) error {
 		return newFieldError(field, "must be greater than zero")
 	}
 	return nil
+}
+
+// validateDatabaseURL accepts PostgreSQL URL-form DSNs
+// (postgres:// or postgresql:// with a host) and keyword/value libpq DSNs
+// with at least one host/hostaddr/dbname pair. It never echoes the value in
+// the returned error, because the DSN may contain credentials.
+func validateDatabaseURL(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return newFieldError(fieldDatabaseURL, "must not be empty")
+	}
+	if strings.Contains(value, "://") {
+		parsed, err := url.Parse(value)
+		if err != nil || !parsed.IsAbs() || parsed.Opaque != "" {
+			return newFieldError(fieldDatabaseURL, "must be a valid PostgreSQL DSN")
+		}
+		scheme := strings.ToLower(parsed.Scheme)
+		if scheme != "postgres" && scheme != "postgresql" {
+			return newFieldError(fieldDatabaseURL, "scheme must be postgres or postgresql")
+		}
+		if parsed.Host == "" {
+			return newFieldError(fieldDatabaseURL, "must include a host")
+		}
+		return nil
+	}
+	pairs, ok := parseKeywordDSN(value)
+	if !ok {
+		return newFieldError(fieldDatabaseURL, "must be a valid PostgreSQL DSN")
+	}
+	hasTarget := false
+	for _, pair := range pairs {
+		switch strings.ToLower(pair.key) {
+		case "host", "hostaddr", "dbname":
+			if strings.TrimSpace(pair.value) != "" {
+				hasTarget = true
+			}
+		}
+	}
+	if !hasTarget {
+		return newFieldError(fieldDatabaseURL, "must include host, hostaddr or dbname")
+	}
+	return nil
+}
+
+type dsnPair struct {
+	key   string
+	value string
+}
+
+// parseKeywordDSN parses a libpq keyword/value DSN without interpreting it.
+// Values may be single- or double-quoted with backslash escapes. It returns
+// false for any malformed input and never includes input in errors.
+func parseKeywordDSN(raw string) ([]dsnPair, bool) {
+	var pairs []dsnPair
+	index := 0
+	length := len(raw)
+	for index < length {
+		for index < length && (raw[index] == ' ' || raw[index] == '\t' || raw[index] == '\n' || raw[index] == '\r') {
+			index++
+		}
+		if index >= length {
+			break
+		}
+		keyStart := index
+		for index < length && raw[index] != '=' && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+			index++
+		}
+		if index == keyStart || index >= length || raw[index] != '=' {
+			return nil, false
+		}
+		key := raw[keyStart:index]
+		index++ // skip '='
+		if index >= length {
+			return nil, false
+		}
+		var value strings.Builder
+		if raw[index] == '\'' || raw[index] == '"' {
+			quote := raw[index]
+			index++
+			closed := false
+			for index < length {
+				ch := raw[index]
+				if ch == '\\' && index+1 < length {
+					value.WriteByte(raw[index+1])
+					index += 2
+					continue
+				}
+				if ch == quote {
+					index++
+					closed = true
+					break
+				}
+				value.WriteByte(ch)
+				index++
+			}
+			if !closed {
+				return nil, false
+			}
+			if index < length && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+				return nil, false
+			}
+		} else {
+			for index < length {
+				ch := raw[index]
+				if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+					break
+				}
+				if ch == '\\' && index+1 < length {
+					value.WriteByte(raw[index+1])
+					index += 2
+					continue
+				}
+				value.WriteByte(ch)
+				index++
+			}
+		}
+		if value.Len() == 0 {
+			return nil, false
+		}
+		pairs = append(pairs, dsnPair{key: key, value: value.String()})
+	}
+	if len(pairs) == 0 {
+		return nil, false
+	}
+	return pairs, true
 }

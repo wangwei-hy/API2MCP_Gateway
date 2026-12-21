@@ -1,8 +1,9 @@
-// 配置加载：解析 YAML/JSON 文件并应用 API2MCP_* 环境变量覆盖，覆盖 14 项契约配置。
-// 未知键被忽略；错误信息包含字段名但不输出凭据。
+// 配置加载：解析 YAML/JSON 文件并应用 API2MCP_* 环境变量覆盖，覆盖 v0.1 的 14 项
+// 配置与 v0.2 新增配置项（共 23 项）。未知键被忽略；错误信息包含字段名但不输出凭据。
 
 // Package config loads and validates the API2MCP Gateway startup
-// configuration described by docs/design/contracts/config-v0.1.md.
+// configuration described by docs/design/contracts/config-v0.1.md and the
+// v0.2 additions in docs/design/contracts/config-v0.2.md.
 //
 // Loading and validation are purely local operations: no DNS lookup and no
 // network request is performed. YAML and JSON are both accepted because JSON
@@ -19,26 +20,35 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Default values from config-v0.1.md §2. They are exported so callers and
-// tests can refer to the frozen defaults without duplicating literals.
+// Default values from config-v0.1.md §2 and config-v0.2.md §2. They are
+// exported so callers and tests can refer to the frozen defaults without
+// duplicating literals.
 const (
 	DefaultListenAddress                  = "127.0.0.1:8080"
 	DefaultLogLevel                       = "info"
 	DefaultMCPEndpoint                    = "/mcp"
 	DefaultHealthEndpoint                 = "/healthz"
+	DefaultAPIBasePath                    = "/api/v1"
+	DefaultUIBasePath                     = "/ui"
+	DefaultMCPPathPrefix                  = "/mcp"
 	DefaultConnectTimeout                 = 3 * time.Second
 	DefaultRequestTimeout                 = 10 * time.Second
+	DefaultDBMaxConns                     = 10
+	DefaultDBConnectTimeout               = 5 * time.Second
+	DefaultDBQueryTimeout                 = 10 * time.Second
 	DefaultSpecMaxBytes             int64 = 10 * 1024 * 1024
 	DefaultSchemaMaxDepth                 = 32
 	DefaultSchemaMaxNodes                 = 10000
 	DefaultMCPMaxRequestBytes       int64 = 1024 * 1024
+	DefaultAdminMaxRequestBytes     int64 = 1024 * 1024
 	DefaultUpstreamMaxResponseBytes int64 = 10 * 1024 * 1024
 	DefaultRedirectPolicy                 = "deny"
+	DefaultMigrateOnStart                 = true
 )
 
 // NonLoopbackWarningText is emitted for a non-loopback listen address
-// (config-v0.1.md §4, R-12). v0.1 has no authentication.
-const NonLoopbackWarningText = "v0.1 无认证，不得暴露于不可信网络"
+// (config-v0.2.md §4, ADR-0017, F-06). v0.2 has no authentication.
+const NonLoopbackWarningText = "v0.2 无认证，不得暴露不可信网络"
 
 // EnvPrefix is prepended to the upper-case configuration field name to form
 // the environment variable that overrides the file value.
@@ -63,9 +73,21 @@ const (
 	fieldMCPMaxRequestBytes       = "mcp_max_request_bytes"
 	fieldUpstreamMaxResponseBytes = "upstream_max_response_bytes"
 	fieldRedirectPolicy           = "redirect_policy"
+
+	// v0.2 additions (config-v0.2.md §2).
+	fieldAPIBasePath          = "api_base_path"
+	fieldUIBasePath           = "ui_base_path"
+	fieldMCPPathPrefix        = "mcp_path_prefix"
+	fieldDatabaseURL          = "database_url"
+	fieldDBMaxConns           = "db_max_conns"
+	fieldDBConnectTimeout     = "db_connect_timeout"
+	fieldDBQueryTimeout       = "db_query_timeout"
+	fieldAdminMaxRequestBytes = "admin_max_request_bytes"
+	fieldMigrateOnStart       = "migrate_on_start"
 )
 
-// Config holds the 14 contractual configuration items.
+// Config holds the v0.1 contractual configuration items plus the v0.2
+// additions from config-v0.2.md §2.
 type Config struct {
 	ListenAddress  string
 	LogLevel       string
@@ -86,6 +108,17 @@ type Config struct {
 	UpstreamMaxResponseBytes int64
 
 	RedirectPolicy string
+
+	// v0.2 additions.
+	APIBasePath          string
+	UIBasePath           string
+	MCPPathPrefix        string
+	DatabaseURL          string
+	DBMaxConns           int
+	DBConnectTimeout     time.Duration
+	DBQueryTimeout       time.Duration
+	AdminMaxRequestBytes int64
+	MigrateOnStart       bool
 }
 
 // Field is one effective configuration entry returned by EffectiveLog.
@@ -95,7 +128,7 @@ type Field struct {
 }
 
 // Default returns the contractual defaults. Required items
-// (upstream_base_url, spec_file_path) are intentionally empty.
+// (upstream_base_url, spec_file_path, database_url) are intentionally empty.
 func Default() Config {
 	return Config{
 		ListenAddress:            DefaultListenAddress,
@@ -112,6 +145,15 @@ func Default() Config {
 		MCPMaxRequestBytes:       DefaultMCPMaxRequestBytes,
 		UpstreamMaxResponseBytes: DefaultUpstreamMaxResponseBytes,
 		RedirectPolicy:           DefaultRedirectPolicy,
+		APIBasePath:              DefaultAPIBasePath,
+		UIBasePath:               DefaultUIBasePath,
+		MCPPathPrefix:            DefaultMCPPathPrefix,
+		DatabaseURL:              "",
+		DBMaxConns:               DefaultDBMaxConns,
+		DBConnectTimeout:         DefaultDBConnectTimeout,
+		DBQueryTimeout:           DefaultDBQueryTimeout,
+		AdminMaxRequestBytes:     DefaultAdminMaxRequestBytes,
+		MigrateOnStart:           DefaultMigrateOnStart,
 	}
 }
 
@@ -222,6 +264,24 @@ func applyFileValue(cfg *Config, field string, node *yaml.Node) error {
 		return setInt64(&cfg.UpstreamMaxResponseBytes, field, node)
 	case fieldRedirectPolicy:
 		return setString(&cfg.RedirectPolicy, field, node)
+	case fieldAPIBasePath:
+		return setString(&cfg.APIBasePath, field, node)
+	case fieldUIBasePath:
+		return setString(&cfg.UIBasePath, field, node)
+	case fieldMCPPathPrefix:
+		return setString(&cfg.MCPPathPrefix, field, node)
+	case fieldDatabaseURL:
+		return setString(&cfg.DatabaseURL, field, node)
+	case fieldDBMaxConns:
+		return setInt(&cfg.DBMaxConns, field, node)
+	case fieldDBConnectTimeout:
+		return setDuration(&cfg.DBConnectTimeout, field, node)
+	case fieldDBQueryTimeout:
+		return setDuration(&cfg.DBQueryTimeout, field, node)
+	case fieldAdminMaxRequestBytes:
+		return setInt64(&cfg.AdminMaxRequestBytes, field, node)
+	case fieldMigrateOnStart:
+		return setBool(&cfg.MigrateOnStart, field, node)
 	default:
 		// Unknown keys are ignored by contract; their values are never stored.
 		return nil
@@ -280,16 +340,48 @@ func setInt(dst *int, field string, node *yaml.Node) error {
 	return nil
 }
 
+func setBool(dst *bool, field string, node *yaml.Node) error {
+	if node.Tag != "!!bool" && node.Tag != "!!str" {
+		return newFieldError(field, "must be a boolean")
+	}
+	if node.Tag == "!!bool" {
+		var value bool
+		if err := node.Decode(&value); err != nil {
+			return newFieldError(field, "must be a boolean")
+		}
+		*dst = value
+		return nil
+	}
+	var raw string
+	if err := node.Decode(&raw); err != nil {
+		return newFieldError(field, "must be a boolean")
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return newFieldError(field, "must be a boolean")
+	}
+	*dst = value
+	return nil
+}
+
+func parseBool(field, raw string) (bool, error) {
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, newFieldError(field, "must be a boolean")
+	}
+	return value, nil
+}
+
 type envBinding struct {
 	name  string
 	field string
 }
 
-// envBindings returns the complete API2MCP_* mapping for all 14 items.
+// envBindings returns the complete API2MCP_* mapping for all 23 items.
 // It returns a value (not a package-level slice) so callers cannot mutate
 // shared configuration state.
-func envBindings() [14]envBinding {
-	return [14]envBinding{
+func envBindings() [23]envBinding {
+	return [23]envBinding{
 		{EnvPrefix + "LISTEN_ADDRESS", fieldListenAddress},
 		{EnvPrefix + "LOG_LEVEL", fieldLogLevel},
 		{EnvPrefix + "MCP_ENDPOINT", fieldMCPEndpoint},
@@ -304,6 +396,15 @@ func envBindings() [14]envBinding {
 		{EnvPrefix + "MCP_MAX_REQUEST_BYTES", fieldMCPMaxRequestBytes},
 		{EnvPrefix + "UPSTREAM_MAX_RESPONSE_BYTES", fieldUpstreamMaxResponseBytes},
 		{EnvPrefix + "REDIRECT_POLICY", fieldRedirectPolicy},
+		{EnvPrefix + "API_BASE_PATH", fieldAPIBasePath},
+		{EnvPrefix + "UI_BASE_PATH", fieldUIBasePath},
+		{EnvPrefix + "MCP_PATH_PREFIX", fieldMCPPathPrefix},
+		{EnvPrefix + "DATABASE_URL", fieldDatabaseURL},
+		{EnvPrefix + "DB_MAX_CONNS", fieldDBMaxConns},
+		{EnvPrefix + "DB_CONNECT_TIMEOUT", fieldDBConnectTimeout},
+		{EnvPrefix + "DB_QUERY_TIMEOUT", fieldDBQueryTimeout},
+		{EnvPrefix + "ADMIN_MAX_REQUEST_BYTES", fieldAdminMaxRequestBytes},
+		{EnvPrefix + "MIGRATE_ON_START", fieldMigrateOnStart},
 	}
 }
 
@@ -372,6 +473,44 @@ func applyEnv(cfg *Config) error {
 			cfg.UpstreamMaxResponseBytes = value
 		case fieldRedirectPolicy:
 			cfg.RedirectPolicy = raw
+		case fieldAPIBasePath:
+			cfg.APIBasePath = raw
+		case fieldUIBasePath:
+			cfg.UIBasePath = raw
+		case fieldMCPPathPrefix:
+			cfg.MCPPathPrefix = raw
+		case fieldDatabaseURL:
+			cfg.DatabaseURL = raw
+		case fieldDBMaxConns:
+			value, err := parseInt(fieldDBMaxConns, raw)
+			if err != nil {
+				return err
+			}
+			cfg.DBMaxConns = value
+		case fieldDBConnectTimeout:
+			value, err := parseDuration(fieldDBConnectTimeout, raw)
+			if err != nil {
+				return err
+			}
+			cfg.DBConnectTimeout = value
+		case fieldDBQueryTimeout:
+			value, err := parseDuration(fieldDBQueryTimeout, raw)
+			if err != nil {
+				return err
+			}
+			cfg.DBQueryTimeout = value
+		case fieldAdminMaxRequestBytes:
+			value, err := parseInt64(fieldAdminMaxRequestBytes, raw)
+			if err != nil {
+				return err
+			}
+			cfg.AdminMaxRequestBytes = value
+		case fieldMigrateOnStart:
+			value, err := parseBool(fieldMigrateOnStart, raw)
+			if err != nil {
+				return err
+			}
+			cfg.MigrateOnStart = value
 		}
 	}
 	return nil

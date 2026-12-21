@@ -1,0 +1,39 @@
+# Build context for the Gateway image (NFR-0211-3): code and the bundled
+# sample spec only. Credentials, environment files, evidence and local tooling
+# never enter the build.
+
+# VCS / IDE
+.git
+.idea
+.gitignore
+
+# Documentation, requirements and Agent metadata (not needed in the image)
+docs
+spec
+scripts
+artifacts
+AGENTS.md
+opencode.json
+*.md
+!README.md
+
+# Local environment and secrets — never bake these into an image
+.env
+.env.*
+!.env.example
+
+# Deployment files themselves are not needed inside the image
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Build/test outputs and local binaries
+bin
+coverage.out
+*.test
+*.exe
+examples
+
+# Test fixtures beyond the bundled starter spec (kept explicit below)
+testdata
+!testdata/openapi/petstore.json

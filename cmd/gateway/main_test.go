@@ -55,6 +55,15 @@ var configEnvNames = []string{
 	"API2MCP_MCP_MAX_REQUEST_BYTES",
 	"API2MCP_UPSTREAM_MAX_RESPONSE_BYTES",
 	"API2MCP_REDIRECT_POLICY",
+	"API2MCP_API_BASE_PATH",
+	"API2MCP_UI_BASE_PATH",
+	"API2MCP_MCP_PATH_PREFIX",
+	"API2MCP_DATABASE_URL",
+	"API2MCP_DB_MAX_CONNS",
+	"API2MCP_DB_CONNECT_TIMEOUT",
+	"API2MCP_DB_QUERY_TIMEOUT",
+	"API2MCP_ADMIN_MAX_REQUEST_BYTES",
+	"API2MCP_MIGRATE_ON_START",
 }
 
 var configurationFieldNames = []string{
@@ -72,6 +81,33 @@ var configurationFieldNames = []string{
 	"mcp_max_request_bytes",
 	"upstream_max_response_bytes",
 	"redirect_policy",
+	"api_base_path",
+	"ui_base_path",
+	"mcp_path_prefix",
+	"database_url",
+	"db_max_conns",
+	"db_connect_timeout",
+	"db_query_timeout",
+	"admin_max_request_bytes",
+	"migrate_on_start",
+}
+
+const testDatabaseURL = "postgres://gateway:test-password@127.0.0.1:5432/api2mcp?sslmode=disable"
+
+const exampleDatabaseURL = "postgres://CHANGE_ME:CHANGE_ME@127.0.0.1:5432/api2mcp?sslmode=disable"
+
+// integrationDatabaseURL returns the DSN for the start-up integration tests.
+// Credentials come from the TEST_DATABASE_URL environment variable only
+// (CR-V02-0006/0007 policy: no credentials in repository files). When the
+// variable is absent, those tests are recorded as BLOCKED — they must not be
+// skipped silently (no t.Skip), so they fail with an explicit reason instead.
+func integrationDatabaseURL(t *testing.T) string {
+	t.Helper()
+	dsn := strings.TrimSpace(os.Getenv("TEST_DATABASE_URL"))
+	if dsn == "" {
+		t.Fatal("TEST_DATABASE_URL is not set: the startup integration tests require a real PostgreSQL DSN (see CR-V02-0006); without it they are BLOCKED, not passed")
+	}
+	return dsn
 }
 
 // clearConfigEnv removes every API2MCP_* variable for the duration of the test
@@ -101,7 +137,7 @@ func petstorePath(t *testing.T) string {
 	return absolute
 }
 
-// writeConfig writes a complete 14-item configuration file.
+// writeConfig writes a complete configuration file including the v0.2 items.
 func writeConfig(t *testing.T, listenAddress, upstreamBaseURL, specFilePath, mcpEndpoint, healthEndpoint string) string {
 	t.Helper()
 	content := strings.Join([]string{
@@ -113,6 +149,15 @@ func writeConfig(t *testing.T, listenAddress, upstreamBaseURL, specFilePath, mcp
 		"connect_timeout: 3s",
 		"request_timeout: 10s",
 		`spec_file_path: "` + filepath.ToSlash(specFilePath) + `"`,
+		"api_base_path: /api/v1",
+		"ui_base_path: /ui",
+		"mcp_path_prefix: /mcp",
+		`database_url: "` + integrationDatabaseURL(t) + `"`,
+		"db_max_conns: 10",
+		"db_connect_timeout: 5s",
+		"db_query_timeout: 10s",
+		"admin_max_request_bytes: 1048576",
+		"migrate_on_start: true",
 		"spec_max_bytes: 10485760",
 		"schema_max_depth: 32",
 		"schema_max_nodes: 10000",
@@ -141,6 +186,7 @@ func rewriteFixture(t *testing.T, name, listenAddress, specFilePath string) stri
 	}
 
 	lines := strings.Split(string(raw), "\n")
+	hasDatabaseURL := false
 	for index, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		switch {
@@ -148,9 +194,16 @@ func rewriteFixture(t *testing.T, name, listenAddress, specFilePath string) stri
 			lines[index] = "listen_address: " + listenAddress
 		case strings.HasPrefix(trimmed, "spec_file_path:"):
 			lines[index] = `spec_file_path: "` + filepath.ToSlash(specFilePath) + `"`
+		case strings.HasPrefix(trimmed, "database_url:"):
+			hasDatabaseURL = true
 		}
 	}
-
+	if !hasDatabaseURL {
+		// v0.1 fixtures predate database_url. Inject the integration DSN so
+		// startup actually connects, while the fixture's own credential-shaped
+		// unknown keys keep exercising redaction (CR-V02-0007).
+		lines = append(lines, `database_url: "`+integrationDatabaseURL(t)+`"`)
+	}
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
 		t.Fatalf("write rewritten fixture: %v", err)
@@ -400,8 +453,13 @@ func TestNonLoopbackWarning(t *testing.T) {
 	if warning["level"] != "warn" {
 		t.Errorf("warning level = %v, want warn", warning["level"])
 	}
-	if warning["warning"] != config.NonLoopbackWarningText {
-		t.Errorf("warning text = %v, want %q", warning["warning"], config.NonLoopbackWarningText)
+	// log-fields-v0.2.md §3.3/§5: warning carries the fixed enum marker and the
+	// fixed message text as separate fields.
+	if warning["warning"] != "NON_LOOPBACK_NO_AUTH" {
+		t.Errorf("warning marker = %v, want NON_LOOPBACK_NO_AUTH", warning["warning"])
+	}
+	if warning["message"] != config.NonLoopbackWarningText {
+		t.Errorf("warning message = %v, want %q", warning["message"], config.NonLoopbackWarningText)
 	}
 	if _, present := warning["listen_address"]; !present {
 		t.Errorf("warning record missing listen_address")
@@ -409,6 +467,64 @@ func TestNonLoopbackWarning(t *testing.T) {
 
 	if code := stop(); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
+	}
+}
+
+// TestNonLoopbackWarningIgnoresLogLevel covers T-0201-7/T-0211-4: the fixed
+// v0.2 warning is emitted even when log_level is "error".
+func TestNonLoopbackWarningIgnoresLogLevel(t *testing.T) {
+	clearConfigEnv(t)
+	configPath := writeConfig(t, "0.0.0.0:0", "http://127.0.0.1:9", petstorePath(t), "/mcp", "/healthz")
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("read generated config: %v", err)
+	}
+	rewritten := strings.Replace(string(raw), "log_level: info", "log_level: error", 1)
+	if rewritten == string(raw) {
+		t.Fatal("generated config did not contain log_level: info")
+	}
+	if err := os.WriteFile(configPath, []byte(rewritten), 0o600); err != nil {
+		t.Fatalf("rewrite generated config: %v", err)
+	}
+
+	stdout, _, _, stop := startGateway(t, configPath)
+	output := stdout.String()
+	if !strings.Contains(output, `"event":"`+startupWarningEvent+`"`) {
+		t.Fatalf("missing startup_warning record with log_level=error: %q", output)
+	}
+	if !strings.Contains(output, `"warning":"NON_LOOPBACK_NO_AUTH"`) {
+		t.Fatalf("warning record missing the NON_LOOPBACK_NO_AUTH marker with log_level=error: %q", output)
+	}
+	if !strings.Contains(output, config.NonLoopbackWarningText) {
+		t.Fatalf("warning record does not contain the v0.2 contract text: %q", output)
+	}
+	if code := stop(); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+}
+
+// TestMissingDatabaseURLFailsFast covers the v0.2 required database_url: an
+// otherwise valid configuration without database_url exits 1 with
+// INVALID_CONFIG naming the field and never leaking a value.
+func TestMissingDatabaseURLFailsFast(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("API2MCP_UPSTREAM_BASE_URL", "http://127.0.0.1:9")
+	t.Setenv("API2MCP_SPEC_FILE_PATH", petstorePath(t))
+
+	stdout, stderr := &lockedBuffer{}, &lockedBuffer{}
+	code := run(context.Background(), nil, stdout, stderr)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1; stderr=%q", code, stderr.String())
+	}
+	diagnostics := stderr.String()
+	if !strings.Contains(diagnostics, config.CodeInvalidConfig) {
+		t.Errorf("stderr does not contain %s: %q", config.CodeInvalidConfig, diagnostics)
+	}
+	if !strings.Contains(diagnostics, "database_url") {
+		t.Errorf("stderr does not identify database_url: %q", diagnostics)
+	}
+	if stdout.String() != "" {
+		t.Errorf("stdout must stay empty on a startup failure, got %q", stdout.String())
 	}
 }
 
@@ -448,6 +564,25 @@ func TestStartupLogRedactsCredentials(t *testing.T) {
 	}
 	if baseURL != "http://127.0.0.1:9090" {
 		t.Errorf("logged upstream_base_url = %q, want http://127.0.0.1:9090", baseURL)
+	}
+	databaseURL, ok := record["database_url"].(string)
+	if !ok {
+		t.Fatalf("startup database_url is not a string: %v", record["database_url"])
+	}
+	if strings.Contains(databaseURL, "@") || strings.Contains(databaseURL, "SECRET_") {
+		t.Errorf("logged database_url still contains credentials: %q", databaseURL)
+	}
+	if strings.Contains(databaseURL, "://") {
+		// URL-form DSN: user-info is dropped entirely, so the sanitized value
+		// must equal the integration DSN without its user@ part.
+		sanitized := integrationDatabaseURL(t)
+		if idx := strings.Index(sanitized, "@"); idx >= 0 {
+			schemeEnd := strings.Index(sanitized, "://") + 3
+			sanitized = sanitized[:schemeEnd] + sanitized[idx+1:]
+		}
+		if databaseURL != sanitized {
+			t.Errorf("logged database_url = %q, want sanitized %q", databaseURL, sanitized)
+		}
 	}
 
 	if code := stop(); code != 0 {
@@ -557,6 +692,7 @@ func TestExampleConfigMatchesContract(t *testing.T) {
 	expected := config.Default()
 	expected.UpstreamBaseURL = "http://127.0.0.1:9090"
 	expected.SpecFilePath = "testdata/openapi/petstore.json"
+	expected.DatabaseURL = exampleDatabaseURL
 	if *loaded != expected {
 		t.Fatalf("config/example.yaml does not match the contractual defaults:\n got: %+v\nwant: %+v", *loaded, expected)
 	}
@@ -625,6 +761,24 @@ func TestDependencyBoundaries(t *testing.T) {
 	assertPresent("cmd/gateway", mainDeps, "internal/adapter/logging")
 	assertPresent("cmd/gateway", mainDeps, "internal/adapter/mcp")
 	assertPresent("cmd/gateway", mainDeps, "internal/application/toolcall")
+	// v0.2 (CR-V02-0007): the composition root also wires the admin API, the
+	// embedded UI and the Ent persistence adapter.
+	assertPresent("cmd/gateway", mainDeps, "internal/adapter/httpapi")
+	assertPresent("cmd/gateway", mainDeps, "internal/adapter/web")
+	assertPresent("cmd/gateway", mainDeps, "internal/adapter/persistence/ent")
+
+	// Management adapters must not import each other or the MCP runtime;
+	// business rules stay in the application layer.
+	httpapiDeps := deps(modulePrefix + "internal/adapter/httpapi")
+	assertAbsent("adapter/httpapi", httpapiDeps, "internal/adapter/mcp")
+	assertAbsent("adapter/httpapi", httpapiDeps, "internal/adapter/rest")
+	assertAbsent("adapter/httpapi", httpapiDeps, "internal/adapter/persistence/ent")
+	webDeps := deps(modulePrefix + "internal/adapter/web")
+	assertAbsent("adapter/web", webDeps, "internal/adapter/httpapi")
+	assertAbsent("adapter/web", webDeps, "internal/adapter/mcp")
+	entDeps := deps(modulePrefix + "internal/adapter/persistence/ent")
+	assertAbsent("persistence/ent", entDeps, "internal/adapter/mcp")
+	assertAbsent("persistence/ent", entDeps, "internal/adapter/httpapi")
 }
 
 // parseJSONRecords decodes every non-empty JSON line of output.

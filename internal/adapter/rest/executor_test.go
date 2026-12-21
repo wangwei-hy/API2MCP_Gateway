@@ -776,8 +776,16 @@ func TestExecuteDestinationValidation(t *testing.T) {
 			req:  getRequest("file:///etc/passwd", "/x"),
 		},
 		{
-			name: "host mismatch",
-			req:  getRequest("http://evil.example:8081", "/x"),
+			name: "request base url with userinfo",
+			req:  getRequest("http://user:secret@127.0.0.1:8080", "/x"),
+		},
+		{
+			name: "request base url with empty host",
+			req:  getRequest("http://", "/x"),
+		},
+		{
+			name: "relative request base url",
+			req:  getRequest("/relative/base", "/x"),
 		},
 	}
 
@@ -795,6 +803,175 @@ func TestExecuteDestinationValidation(t *testing.T) {
 	if got := dialer.count(); got != 0 {
 		t.Fatalf("dial count = %d, want 0 (addresses: %v)", got, dialer.snapshot())
 	}
+}
+
+func TestAssertDestinationUsesRequestBaseURLHost(t *testing.T) {
+	t.Parallel()
+
+	executor := newExecutor(t, "http://configured.example:8080", nil)
+	const requestBaseURL = "http://service.example:9091"
+	cases := []struct {
+		name     string
+		finalURL string
+		template string
+		baseURL  string
+		wantErr  bool
+	}{
+		{
+			name:     "matching request base host",
+			finalURL: "http://service.example:9091/pets",
+			template: "/pets",
+			baseURL:  requestBaseURL,
+		},
+		{
+			name:     "matching host but different port",
+			finalURL: "http://service.example:9090/pets",
+			template: "/pets",
+			baseURL:  requestBaseURL,
+			wantErr:  true,
+		},
+		{
+			name:     "configured host is not allowed when request base is set",
+			finalURL: "http://configured.example:8080/pets",
+			template: "/pets",
+			baseURL:  requestBaseURL,
+			wantErr:  true,
+		},
+		{
+			name:     "absolute template host differs from request base",
+			finalURL: "http://evil.example/pets",
+			template: "http://evil.example/pets",
+			baseURL:  requestBaseURL,
+			wantErr:  true,
+		},
+		{
+			name:     "empty request base falls back to configured host",
+			finalURL: "http://configured.example:8080/pets",
+			template: "/pets",
+			baseURL:  "",
+		},
+		{
+			name:     "empty request base rejects other hosts",
+			finalURL: "http://service.example:9091/pets",
+			template: "/pets",
+			baseURL:  "",
+			wantErr:  true,
+		},
+		{
+			name:     "request base with userinfo",
+			finalURL: "http://service.example:9091/pets",
+			template: "/pets",
+			baseURL:  "http://user:secret@service.example:9091",
+			wantErr:  true,
+		},
+		{
+			name:     "request base with non-http scheme",
+			finalURL: "http://service.example:9091/pets",
+			template: "/pets",
+			baseURL:  "ftp://service.example:9091",
+			wantErr:  true,
+		},
+		{
+			name:     "request base with empty host",
+			finalURL: "http://service.example:9091/pets",
+			template: "/pets",
+			baseURL:  "http://",
+			wantErr:  true,
+		},
+		{
+			name:     "relative request base",
+			finalURL: "http://service.example:9091/pets",
+			template: "/pets",
+			baseURL:  "/service",
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := executor.assertDestination(mustParseURL(t, tc.finalURL), tc.template, tc.baseURL)
+			if tc.wantErr {
+				requireGatewayError(t, err, domain.CategoryUpstream, domain.CodeInvalidDestination)
+				return
+			}
+			if err != nil {
+				t.Fatalf("assertDestination: %v", err)
+			}
+		})
+	}
+}
+
+func TestExecuteUsesRequestBaseURLHost(t *testing.T) {
+	serverA, countA := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"server":"A"}`)
+	})
+	serverB, countB := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"server":"B"}`)
+	})
+	executor := newExecutor(t, serverA.URL, nil)
+
+	result, err := executor.Execute(context.Background(), getRequest(serverB.URL, "/echo"))
+	if err != nil {
+		t.Fatalf("Execute with request BaseURL B: %v", err)
+	}
+	if got := result.Body["server"]; got != "B" {
+		t.Fatalf("upstream response server = %#v, want B", got)
+	}
+	if got := atomic.LoadInt32(countB); got != 1 {
+		t.Fatalf("request BaseURL server hit count = %d, want 1", got)
+	}
+	if got := atomic.LoadInt32(countA); got != 0 {
+		t.Fatalf("configured server hit count = %d, want 0", got)
+	}
+}
+
+func TestExecuteEmptyRequestBaseURLFallsBackToConfiguredBaseURL(t *testing.T) {
+	server, count := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"configured":true}`)
+	})
+	executor := newExecutor(t, server.URL, nil)
+
+	request := ports.ExecutionRequest{
+		Method:       http.MethodGet,
+		BaseURL:      "",
+		PathTemplate: "/pets",
+	}
+	result, err := executor.Execute(context.Background(), request)
+	if err != nil {
+		t.Fatalf("Execute with empty request BaseURL: %v", err)
+	}
+	if got := result.Body["configured"]; got != true {
+		t.Fatalf("upstream response configured = %#v, want true", got)
+	}
+	if got := atomic.LoadInt32(count); got != 1 {
+		t.Fatalf("configured upstream hit count = %d, want 1", got)
+	}
+
+	t.Run("absolute template cannot override fallback host", func(t *testing.T) {
+		server, count := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+		executor := newExecutor(t, server.URL, nil)
+		dialer := installBlockingDial(executor)
+
+		_, err := executor.Execute(context.Background(), ports.ExecutionRequest{
+			Method:       http.MethodGet,
+			BaseURL:      "",
+			PathTemplate: "@evil.example/x",
+		})
+		requireGatewayError(t, err, domain.CategoryUpstream, domain.CodeInvalidDestination)
+		if got := atomic.LoadInt32(count); got != 0 {
+			t.Fatalf("upstream hit count = %d, want 0", got)
+		}
+		if got := dialer.count(); got != 0 {
+			t.Fatalf("dial count = %d, want 0 (addresses: %v)", got, dialer.snapshot())
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,93 @@
+# API2MCP Gateway v0.2 — Docker Compose 部署（REQ-0211，ADR-0018）。
+#
+# 用法（详见 README「Docker Compose 部署」一节）：
+#   1. cp .env.example .env 并填写 POSTGRES_* 等必需项（无默认值，不生成默认密码）
+#   2. docker compose up -d          # Gateway 等待 PostgreSQL healthy 后启动
+#   3. 浏览器访问 http://127.0.0.1:8080/（管理后台），/healthz 为健康探针
+#   4. docker compose down           # 停止并移除容器；**命名卷 pgdata 保留，数据不丢**
+#      docker compose down -v        # **删除卷：全部管理数据（服务/Tool/Server）丢失，慎用**
+#
+# 安全边界（V2R-09/ADR-0017）：
+#   - 端口默认仅绑定本机回环 127.0.0.1:8080。v0.2 无认证，不得暴露到不可信网络；
+#     如必须改绑 0.0.0.0，属显式变更，Gateway 启动日志会输出固定警示
+#     「v0.2 无认证，不得暴露不可信网络」（warning=NON_LOOPBACK_NO_AUTH）。
+#   - Compose 文件不含明文密码；数据库凭据经 ${...} 从 .env 注入。
+#   - v0.2 不读取、不校验任何「主密钥」变量；缺少它不影响启动（V2R-06）。
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # 无主密钥变量：v0.2 不读取/不校验任何「主密钥」（V2R-06）。
+    volumes:
+      # PostgreSQL 18+ 镜像要求数据挂载在 /var/lib/postgresql（大版本子目录布局，
+      # 便于 pg_upgrade）；不要挂载到 .../data。
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    # PostgreSQL 无需对外暴露端口；Gateway 通过内部网络访问。如需本机调试，
+    # 取消下一行注释（注意这会把数据库暴露到宿主回环）。
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: api2mcp/gateway:v0.2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # 必需项（无默认值）：数据库 DSN。凭据只从 .env/环境注入，Compose 无明文。
+      # host 为 Compose 网络内的 postgres 服务名；库名与 POSTGRES_DB 一致。
+      API2MCP_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      # 必需项：上游 REST API 基址。默认指向宿主机回环的示例 API（端口 9090）。
+      API2MCP_UPSTREAM_BASE_URL: ${API2MCP_UPSTREAM_BASE_URL:-http://host.docker.internal:9090}
+      # 必需项：启动期导入的本地 Spec。镜像内已内置示例 petstore；用自有文档时
+      # 通过卷挂载覆盖，例如 ./specs:/spec:ro 并改此变量。
+      API2MCP_SPEC_FILE_PATH: ${API2MCP_SPEC_FILE_PATH:-/spec/petstore.json}
+      # v0.2 固定路径分配（config-v0.2.md §4/§7 保留路径）。
+      API2MCP_LISTEN_ADDRESS: ${API2MCP_LISTEN_ADDRESS:-0.0.0.0:8080}
+      API2MCP_LOG_LEVEL: ${API2MCP_LOG_LEVEL:-info}
+      API2MCP_HEALTH_ENDPOINT: /healthz
+      API2MCP_API_BASE_PATH: /api/v1
+      API2MCP_UI_BASE_PATH: /ui
+      API2MCP_MCP_PATH_PREFIX: /mcp
+      API2MCP_MCP_ENDPOINT: /mcp
+      API2MCP_MIGRATE_ON_START: "true"
+      API2MCP_DB_MAX_CONNS: "10"
+      API2MCP_DB_CONNECT_TIMEOUT: 5s
+      API2MCP_DB_QUERY_TIMEOUT: 10s
+      API2MCP_CONNECT_TIMEOUT: 3s
+      API2MCP_REQUEST_TIMEOUT: 10s
+      API2MCP_ADMIN_MAX_REQUEST_BYTES: "1048576"
+      API2MCP_MCP_MAX_REQUEST_BYTES: "1048576"
+      API2MCP_SPEC_MAX_BYTES: "10485760"
+      API2MCP_SCHEMA_MAX_DEPTH: "32"
+      API2MCP_SCHEMA_MAX_NODES: "10000"
+      API2MCP_UPSTREAM_MAX_RESPONSE_BYTES: "10485760"
+      API2MCP_REDIRECT_POLICY: deny
+    ports:
+      # 默认仅绑定本机回环（FR-0211-4/AC-0211-4）。暴露 0.0.0.0 需显式修改并
+      # 接受启动日志的固定警示；v0.2 无认证，不得暴露到不可信网络。
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  # 命名卷：`docker compose down` 保留；`docker compose down -v` 删除（丢数据）。
+  pgdata:

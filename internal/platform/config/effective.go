@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// EffectiveLog returns the 14 effective, non-sensitive configuration items
+// EffectiveLog returns the 23 effective, non-sensitive configuration items
 // followed by non_loopback_warning (empty for a loopback address). Unknown
 // file keys, environment variables and credential-bearing values are never
-// included.
+// included; database_url is masked.
 func (c *Config) EffectiveLog() []Field {
 	if c == nil {
 		return nil
@@ -32,6 +32,15 @@ func (c *Config) EffectiveLog() []Field {
 		{Name: fieldMCPMaxRequestBytes, Value: strconv.FormatInt(c.MCPMaxRequestBytes, 10)},
 		{Name: fieldUpstreamMaxResponseBytes, Value: strconv.FormatInt(c.UpstreamMaxResponseBytes, 10)},
 		{Name: fieldRedirectPolicy, Value: c.RedirectPolicy},
+		{Name: fieldAPIBasePath, Value: c.APIBasePath},
+		{Name: fieldUIBasePath, Value: c.UIBasePath},
+		{Name: fieldMCPPathPrefix, Value: c.MCPPathPrefix},
+		{Name: fieldDatabaseURL, Value: sanitizeDatabaseURL(c.DatabaseURL)},
+		{Name: fieldDBMaxConns, Value: strconv.Itoa(c.DBMaxConns)},
+		{Name: fieldDBConnectTimeout, Value: c.DBConnectTimeout.String()},
+		{Name: fieldDBQueryTimeout, Value: c.DBQueryTimeout.String()},
+		{Name: fieldAdminMaxRequestBytes, Value: strconv.FormatInt(c.AdminMaxRequestBytes, 10)},
+		{Name: fieldMigrateOnStart, Value: strconv.FormatBool(c.MigrateOnStart)},
 		{Name: "non_loopback_warning", Value: c.nonLoopbackWarning()},
 	}
 	return fields
@@ -92,6 +101,77 @@ func sanitizeBaseURL(raw string) string {
 		parsed.RawFragment = ""
 	}
 	return parsed.String()
+}
+
+// sanitizeDatabaseURL masks credentials in a PostgreSQL DSN. URL-form DSNs
+// drop the user-info and redact credential-like query values; keyword/value
+// DSNs mask password/user/secret/token values. Malformed input yields a
+// fixed marker so no secret can leak. No network access is performed.
+func sanitizeDatabaseURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			return "[REDACTED]"
+		}
+		parsed.User = nil
+		if parsed.RawQuery != "" {
+			query := parsed.Query()
+			for key := range query {
+				if isSensitiveQueryKey(key) {
+					query.Set(key, "[REDACTED]")
+				}
+			}
+			parsed.RawQuery = query.Encode()
+		}
+		if parsed.Fragment != "" || parsed.RawFragment != "" {
+			parsed.Fragment = "[REDACTED]"
+			parsed.RawFragment = ""
+		}
+		return parsed.String()
+	}
+	pairs, ok := parseKeywordDSN(raw)
+	if !ok {
+		return "[REDACTED]"
+	}
+	var builder strings.Builder
+	for i, pair := range pairs {
+		if i > 0 {
+			builder.WriteByte(' ')
+		}
+		value := pair.value
+		if isSensitiveDatabaseKey(pair.key) {
+			value = "[REDACTED]"
+		}
+		builder.WriteString(pair.key)
+		builder.WriteByte('=')
+		builder.WriteString(quoteDSNValue(value))
+	}
+	return builder.String()
+}
+
+func isSensitiveDatabaseKey(key string) bool {
+	normalized := strings.ToLower(key)
+	for _, marker := range []string{
+		"password", "passwd", "pwd", "user", "secret", "token", "credential",
+	} {
+		if strings.Contains(normalized, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func quoteDSNValue(value string) string {
+	if value == "" {
+		return "''"
+	}
+	if strings.ContainsAny(value, " \t\n\r'\"\\") {
+		return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
+	}
+	return value
 }
 
 func isSensitiveQueryKey(key string) bool {

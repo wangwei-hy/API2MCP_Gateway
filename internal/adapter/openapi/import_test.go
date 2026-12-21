@@ -1,7 +1,10 @@
 package openapi
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -427,6 +430,60 @@ func TestImportHonorsContextCancellation(t *testing.T) {
 	}
 }
 
+// rawSpecGuard records any attempt the importer makes to dial or resolve DNS.
+type rawSpecGuard struct {
+	dials    int
+	resolves int
+}
+
+func (g *rawSpecGuard) Dial(context.Context, string, string) error {
+	g.dials++
+	return errors.New("unexpected dial from importer")
+}
+
+func (g *rawSpecGuard) Resolve(context.Context, string) error {
+	g.resolves++
+	return errors.New("unexpected DNS resolution from importer")
+}
+
+// TestImportRawSpecExactLocalBytesAndZeroNetwork covers the CR-V02-0002 carrier
+// contract: RawSpec is the exact local file content (same bytes as SHA256 and
+// SizeBytes), is obtained with zero network activity, and does not enter the
+// non-sensitive SpecSummary.
+func TestImportRawSpecExactLocalBytesAndZeroNetwork(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	content := "# raw bytes must be preserved exactly\r\nopenapi: \"3.0.3\"\r\ninfo:\r\n  title: Raw Spec\r\n  version: \"1\"\r\npaths: {}\r\n"
+	path := writeTempFile(t, dir, "raw-spec.yaml", content)
+
+	guard := &rawSpecGuard{}
+	adapter := NewAdapter(defaultTestLimits(), guard)
+	doc, err := importNoPanic(t, adapter, path, defaultTestLimits())
+	if err != nil {
+		t.Fatalf("import failed: %v", err)
+	}
+	if !bytes.Equal(doc.RawSpec, []byte(content)) {
+		t.Fatalf("RawSpec = %q, want exact file bytes %q", doc.RawSpec, content)
+	}
+	if doc.SizeBytes != int64(len(content)) {
+		t.Fatalf("SizeBytes = %d, want %d", doc.SizeBytes, len(content))
+	}
+	sum := sha256.Sum256([]byte(content))
+	if doc.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("SHA256 = %q, want sha256 of raw bytes %x", doc.SHA256, sum)
+	}
+	if guard.dials != 0 || guard.resolves != 0 {
+		t.Fatalf("import performed network activity: dial=%d resolve=%d", guard.dials, guard.resolves)
+	}
+
+	summary := NewSpecSummary(doc)
+	requireSummaryHasNoBody(t, summary)
+	if summary.SHA256 != doc.SHA256 || summary.SizeBytes != doc.SizeBytes {
+		t.Fatalf("summary = %+v does not mirror doc metadata", summary)
+	}
+}
+
 // TestImportSummary is T-0102-3: real fixtures import, metadata is correct,
 // SHA-256 matches independently computed constants, and the summary carries no
 // document body.
@@ -498,6 +555,19 @@ func TestImportSummary(t *testing.T) {
 			}
 			if doc.SHA256 != tc.sha256 {
 				t.Errorf("SHA256 = %q, want %q", doc.SHA256, tc.sha256)
+			}
+			if len(doc.RawSpec) != len(raw) {
+				t.Fatalf("RawSpec length = %d, want %d", len(doc.RawSpec), len(raw))
+			}
+			if !bytes.Equal(doc.RawSpec, raw) {
+				t.Fatal("RawSpec must equal the exact local file bytes")
+			}
+			if got := sha256.Sum256(doc.RawSpec); hex.EncodeToString(got[:]) != doc.SHA256 {
+				t.Errorf("SHA256(RawSpec) = %x, want doc.SHA256 %q", got, doc.SHA256)
+			}
+			if strings.HasPrefix(strings.ToLower(string(doc.RawSpec)), "http://") ||
+				strings.HasPrefix(strings.ToLower(string(doc.RawSpec)), "https://") {
+				t.Fatal("RawSpec must hold local file bytes, never a URL")
 			}
 
 			summary := NewSpecSummary(doc)

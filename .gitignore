@@ -18,6 +18,7 @@ artifacts/
 scripts/
 
 # ---- 本地环境与构建产物 ----
+.idea/
 .env
 .env.*
 !.env.example

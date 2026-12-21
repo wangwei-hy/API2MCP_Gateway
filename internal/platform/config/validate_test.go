@@ -21,6 +21,15 @@ var baseConfigPairs = [][2]string{
 	{fieldMCPMaxRequestBytes, "1048576"},
 	{fieldUpstreamMaxResponseBytes, "10485760"},
 	{fieldRedirectPolicy, "deny"},
+	{fieldAPIBasePath, "/api/v1"},
+	{fieldUIBasePath, "/ui"},
+	{fieldMCPPathPrefix, "/mcp"},
+	{fieldDatabaseURL, "postgres://gateway:test-password@127.0.0.1:5432/api2mcp?sslmode=disable"},
+	{fieldDBMaxConns, "10"},
+	{fieldDBConnectTimeout, "5s"},
+	{fieldDBQueryTimeout, "10s"},
+	{fieldAdminMaxRequestBytes, "1048576"},
+	{fieldMigrateOnStart, "true"},
 }
 
 func yamlWith(overrides map[string]string) string {
@@ -57,7 +66,16 @@ func TestValidateAcceptsValidConfiguration(t *testing.T) {
 			c.SchemaMaxNodes = 1
 			c.MCPMaxRequestBytes = 1
 			c.UpstreamMaxResponseBytes = 1
+			c.AdminMaxRequestBytes = 1
+			c.DBMaxConns = 1
 		}},
+		{name: "keyword_dsn", mutate: func(c *Config) {
+			c.DatabaseURL = "host=127.0.0.1 port=5432 user=gateway password=secret dbname=api2mcp sslmode=disable"
+		}},
+		{name: "migrate_on_start_false", mutate: func(c *Config) { c.MigrateOnStart = false }},
+		{name: "path_style_api_base", mutate: func(c *Config) { c.APIBasePath = "/api/v2/admin" }},
+		{name: "path_style_ui_base", mutate: func(c *Config) { c.UIBasePath = "/console" }},
+		{name: "path_style_mcp_prefix", mutate: func(c *Config) { c.MCPPathPrefix = "/servers" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,6 +132,26 @@ func TestValidateRejectsInvalidConfiguration(t *testing.T) {
 		{name: "upstream_max_response_bytes_negative", mutate: func(c *Config) { c.UpstreamMaxResponseBytes = -1 }, wantField: fieldUpstreamMaxResponseBytes},
 		{name: "redirect_policy_empty", mutate: func(c *Config) { c.RedirectPolicy = "" }, wantField: fieldRedirectPolicy},
 		{name: "redirect_policy_same_host", mutate: func(c *Config) { c.RedirectPolicy = "same-host" }, wantField: fieldRedirectPolicy},
+		{name: "api_base_path_empty", mutate: func(c *Config) { c.APIBasePath = "" }, wantField: fieldAPIBasePath},
+		{name: "api_base_path_relative", mutate: func(c *Config) { c.APIBasePath = "api/v1" }, wantField: fieldAPIBasePath},
+		{name: "ui_base_path_empty", mutate: func(c *Config) { c.UIBasePath = "" }, wantField: fieldUIBasePath},
+		{name: "ui_base_path_relative", mutate: func(c *Config) { c.UIBasePath = "ui" }, wantField: fieldUIBasePath},
+		{name: "mcp_path_prefix_empty", mutate: func(c *Config) { c.MCPPathPrefix = "" }, wantField: fieldMCPPathPrefix},
+		{name: "mcp_path_prefix_relative", mutate: func(c *Config) { c.MCPPathPrefix = "mcp" }, wantField: fieldMCPPathPrefix},
+		{name: "database_url_empty", mutate: func(c *Config) { c.DatabaseURL = "" }, wantField: fieldDatabaseURL},
+		{name: "database_url_whitespace", mutate: func(c *Config) { c.DatabaseURL = "   " }, wantField: fieldDatabaseURL},
+		{name: "database_url_plain_text", mutate: func(c *Config) { c.DatabaseURL = "not-a-dsn" }, wantField: fieldDatabaseURL},
+		{name: "database_url_wrong_scheme", mutate: func(c *Config) { c.DatabaseURL = "mysql://u:p@127.0.0.1/db" }, wantField: fieldDatabaseURL},
+		{name: "database_url_missing_host", mutate: func(c *Config) { c.DatabaseURL = "postgres://user:pass@/api2mcp" }, wantField: fieldDatabaseURL},
+		{name: "database_url_keyword_no_target", mutate: func(c *Config) { c.DatabaseURL = "password=secret" }, wantField: fieldDatabaseURL},
+		{name: "db_max_conns_zero", mutate: func(c *Config) { c.DBMaxConns = 0 }, wantField: fieldDBMaxConns},
+		{name: "db_max_conns_negative", mutate: func(c *Config) { c.DBMaxConns = -1 }, wantField: fieldDBMaxConns},
+		{name: "db_connect_timeout_zero", mutate: func(c *Config) { c.DBConnectTimeout = 0 }, wantField: fieldDBConnectTimeout},
+		{name: "db_connect_timeout_negative", mutate: func(c *Config) { c.DBConnectTimeout = -1 }, wantField: fieldDBConnectTimeout},
+		{name: "db_query_timeout_zero", mutate: func(c *Config) { c.DBQueryTimeout = 0 }, wantField: fieldDBQueryTimeout},
+		{name: "db_query_timeout_negative", mutate: func(c *Config) { c.DBQueryTimeout = -1 }, wantField: fieldDBQueryTimeout},
+		{name: "admin_max_request_bytes_zero", mutate: func(c *Config) { c.AdminMaxRequestBytes = 0 }, wantField: fieldAdminMaxRequestBytes},
+		{name: "admin_max_request_bytes_negative", mutate: func(c *Config) { c.AdminMaxRequestBytes = -1 }, wantField: fieldAdminMaxRequestBytes},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,6 +299,56 @@ func TestLoadAndValidateTable(t *testing.T) {
 			overrides: map[string]string{fieldRedirectPolicy: "same-host"},
 			wantField: fieldRedirectPolicy,
 		},
+		{
+			name:      "api_base_path_relative",
+			overrides: map[string]string{fieldAPIBasePath: "api/v1"},
+			wantField: fieldAPIBasePath,
+		},
+		{
+			name:      "ui_base_path_empty",
+			overrides: map[string]string{fieldUIBasePath: `""`},
+			wantField: fieldUIBasePath,
+		},
+		{
+			name:      "mcp_path_prefix_relative",
+			overrides: map[string]string{fieldMCPPathPrefix: "mcp"},
+			wantField: fieldMCPPathPrefix,
+		},
+		{
+			name:      "database_url_empty",
+			overrides: map[string]string{fieldDatabaseURL: `""`},
+			wantField: fieldDatabaseURL,
+		},
+		{
+			name:      "database_url_invalid",
+			overrides: map[string]string{fieldDatabaseURL: "mysql://u:p@127.0.0.1/db"},
+			wantField: fieldDatabaseURL,
+		},
+		{
+			name:      "database_url_keyword_invalid",
+			overrides: map[string]string{fieldDatabaseURL: "host=127.0.0.1 port"},
+			wantField: fieldDatabaseURL,
+		},
+		{
+			name:      "db_max_conns_zero",
+			overrides: map[string]string{fieldDBMaxConns: "0"},
+			wantField: fieldDBMaxConns,
+		},
+		{
+			name:      "db_connect_timeout_zero",
+			overrides: map[string]string{fieldDBConnectTimeout: "0s"},
+			wantField: fieldDBConnectTimeout,
+		},
+		{
+			name:      "db_query_timeout_zero",
+			overrides: map[string]string{fieldDBQueryTimeout: "0s"},
+			wantField: fieldDBQueryTimeout,
+		},
+		{
+			name:      "admin_max_request_bytes_zero",
+			overrides: map[string]string{fieldAdminMaxRequestBytes: "0"},
+			wantField: fieldAdminMaxRequestBytes,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -317,6 +405,31 @@ func TestLoadTypeErrorsAreFieldSpecific(t *testing.T) {
 			name:      "int_is_boolean",
 			overrides: map[string]string{fieldSchemaMaxNodes: "true"},
 			wantField: fieldSchemaMaxNodes,
+		},
+		{
+			name:      "bool_is_word",
+			overrides: map[string]string{fieldMigrateOnStart: "yes"},
+			wantField: fieldMigrateOnStart,
+		},
+		{
+			name:      "bool_is_number",
+			overrides: map[string]string{fieldMigrateOnStart: "123"},
+			wantField: fieldMigrateOnStart,
+		},
+		{
+			name:      "db_max_conns_is_word",
+			overrides: map[string]string{fieldDBMaxConns: "many"},
+			wantField: fieldDBMaxConns,
+		},
+		{
+			name:      "db_connect_timeout_non_numeric",
+			overrides: map[string]string{fieldDBConnectTimeout: "abc"},
+			wantField: fieldDBConnectTimeout,
+		},
+		{
+			name:      "database_url_is_sequence",
+			overrides: map[string]string{fieldDatabaseURL: "[postgres://host/db]"},
+			wantField: fieldDatabaseURL,
 		},
 	}
 	for _, tc := range cases {

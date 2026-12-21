@@ -15,6 +15,18 @@ import (
 
 const relativeTestdataDir = "../../../testdata/config"
 
+// testDatabaseURL is a syntactically valid PostgreSQL DSN used by test
+// fixtures that were written before database_url became required in v0.2.
+const testDatabaseURL = "postgres://gateway:test-password@127.0.0.1:5432/api2mcp?sslmode=disable"
+
+// exampleDatabaseURL mirrors the placeholder database_url in config/example.yaml.
+const exampleDatabaseURL = "postgres://CHANGE_ME:CHANGE_ME@127.0.0.1:5432/api2mcp?sslmode=disable"
+
+func setTestDatabaseEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("API2MCP_DATABASE_URL", testDatabaseURL)
+}
+
 func fixturePath(name string) string {
 	return filepath.Join(relativeTestdataDir, name)
 }
@@ -47,6 +59,7 @@ func validConfig() *Config {
 	cfg := Default()
 	cfg.UpstreamBaseURL = "http://127.0.0.1:9090"
 	cfg.SpecFilePath = "testdata/openapi/petstore.json"
+	cfg.DatabaseURL = testDatabaseURL
 	return &cfg
 }
 
@@ -103,6 +116,7 @@ func writeTempConfig(t *testing.T, content string) string {
 
 func TestLoadDefaultsFromMinimalFile(t *testing.T) {
 	clearConfigEnv(t)
+	setTestDatabaseEnv(t)
 
 	cfg, err := Load(context.Background(), fixturePath("minimal-required.yaml"))
 	if err != nil {
@@ -115,6 +129,7 @@ func TestLoadDefaultsFromMinimalFile(t *testing.T) {
 	want := Default()
 	want.UpstreamBaseURL = "http://127.0.0.1:9090"
 	want.SpecFilePath = "testdata/openapi/petstore.json"
+	want.DatabaseURL = testDatabaseURL
 	if !reflect.DeepEqual(*cfg, want) {
 		t.Fatalf("config = %#v, want %#v", *cfg, want)
 	}
@@ -140,6 +155,7 @@ func TestLoadEmptyPathWithRequiredEnv(t *testing.T) {
 	clearConfigEnv(t)
 	t.Setenv("API2MCP_UPSTREAM_BASE_URL", "http://127.0.0.1:9090")
 	t.Setenv("API2MCP_SPEC_FILE_PATH", "testdata/openapi/petstore.json")
+	setTestDatabaseEnv(t)
 
 	cfg, err := Load(context.Background(), "")
 	if err != nil {
@@ -152,6 +168,7 @@ func TestLoadEmptyPathWithRequiredEnv(t *testing.T) {
 
 func TestLoadJSON(t *testing.T) {
 	clearConfigEnv(t)
+	setTestDatabaseEnv(t)
 
 	jsonCfg, err := loadAndValidate(t, fixturePath("valid.json"))
 	if err != nil {
@@ -168,6 +185,7 @@ func TestLoadJSON(t *testing.T) {
 
 func TestLoadUnknownKeysAreIgnored(t *testing.T) {
 	clearConfigEnv(t)
+	setTestDatabaseEnv(t)
 
 	cfg, err := loadAndValidate(t, fixturePath("with-credentials.yaml"))
 	if err != nil {
@@ -240,6 +258,15 @@ func TestEnvOverridesAllFields(t *testing.T) {
 		"API2MCP_MCP_MAX_REQUEST_BYTES":       "4096",
 		"API2MCP_UPSTREAM_MAX_RESPONSE_BYTES": "8192",
 		"API2MCP_REDIRECT_POLICY":             "deny",
+		"API2MCP_API_BASE_PATH":               "/admin/api",
+		"API2MCP_UI_BASE_PATH":                "/console",
+		"API2MCP_MCP_PATH_PREFIX":             "/servers",
+		"API2MCP_DATABASE_URL":                "postgres://gw:env-secret@db.internal:5432/gateway?sslmode=require",
+		"API2MCP_DB_MAX_CONNS":                "25",
+		"API2MCP_DB_CONNECT_TIMEOUT":          "7s",
+		"API2MCP_DB_QUERY_TIMEOUT":            "15s",
+		"API2MCP_ADMIN_MAX_REQUEST_BYTES":     "65536",
+		"API2MCP_MIGRATE_ON_START":            "false",
 	}
 	for name, value := range env {
 		t.Setenv(name, value)
@@ -264,6 +291,15 @@ func TestEnvOverridesAllFields(t *testing.T) {
 		MCPMaxRequestBytes:       4096,
 		UpstreamMaxResponseBytes: 8192,
 		RedirectPolicy:           "deny",
+		APIBasePath:              "/admin/api",
+		UIBasePath:               "/console",
+		MCPPathPrefix:            "/servers",
+		DatabaseURL:              "postgres://gw:env-secret@db.internal:5432/gateway?sslmode=require",
+		DBMaxConns:               25,
+		DBConnectTimeout:         7 * time.Second,
+		DBQueryTimeout:           15 * time.Second,
+		AdminMaxRequestBytes:     65536,
+		MigrateOnStart:           false,
 	}
 	if !reflect.DeepEqual(*cfg, want) {
 		t.Fatalf("config = %#v, want %#v", *cfg, want)
@@ -310,6 +346,7 @@ func TestEnvInvalidIntegerDoesNotEchoValue(t *testing.T) {
 
 func TestEnvUnknownKeyIsIgnored(t *testing.T) {
 	clearConfigEnv(t)
+	setTestDatabaseEnv(t)
 	t.Setenv("API2MCP_AUTHORIZATION", "Bearer SECRET_TOKEN_0101")
 
 	cfg, err := loadAndValidate(t, fixturePath("valid.yaml"))
@@ -321,6 +358,98 @@ func TestEnvUnknownKeyIsIgnored(t *testing.T) {
 			t.Fatalf("effective log leaked unknown environment value: %#v", field)
 		}
 	}
+}
+
+func TestV02Defaults(t *testing.T) {
+	cfg := Default()
+	checks := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{name: fieldAPIBasePath, got: cfg.APIBasePath, want: "/api/v1"},
+		{name: fieldUIBasePath, got: cfg.UIBasePath, want: "/ui"},
+		{name: fieldMCPPathPrefix, got: cfg.MCPPathPrefix, want: "/mcp"},
+		{name: fieldDatabaseURL, got: cfg.DatabaseURL, want: ""},
+		{name: fieldDBMaxConns, got: cfg.DBMaxConns, want: 10},
+		{name: fieldDBConnectTimeout, got: cfg.DBConnectTimeout, want: 5 * time.Second},
+		{name: fieldDBQueryTimeout, got: cfg.DBQueryTimeout, want: 10 * time.Second},
+		{name: fieldAdminMaxRequestBytes, got: cfg.AdminMaxRequestBytes, want: int64(1048576)},
+		{name: fieldMigrateOnStart, got: cfg.MigrateOnStart, want: true},
+		{name: fieldListenAddress, got: cfg.ListenAddress, want: "127.0.0.1:8080"},
+	}
+	for _, check := range checks {
+		if check.got != check.want {
+			t.Errorf("%s default = %v, want %v", check.name, check.got, check.want)
+		}
+	}
+}
+
+func TestRequiredDatabaseURLMissing(t *testing.T) {
+	clearConfigEnv(t)
+
+	cfg, err := Load(context.Background(), fixturePath("valid.yaml"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	requireConfigError(t, cfg.Validate(), fieldDatabaseURL)
+}
+
+func TestDatabaseURLInvalidDSN(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "whitespace", value: "   "},
+		{name: "plain_text", value: "not-a-dsn"},
+		{name: "unknown_scheme", value: "mysql://user:pass@127.0.0.1:3306/db"},
+		{name: "missing_host", value: "postgres://user:pass@/api2mcp"},
+		{name: "missing_host_colon", value: "postgres://"},
+		{name: "keyword_without_target", value: "password=secret sslmode=disable"},
+		{name: "keyword_malformed", value: "host=127.0.0.1 port"},
+		{name: "keyword_empty_value", value: "host= dbname=api2mcp"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.DatabaseURL = tc.value
+			requireConfigError(t, cfg.Validate(), fieldDatabaseURL)
+		})
+	}
+}
+
+func TestDatabaseURLValidDSNShapes(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{name: "postgres_url", value: "postgres://user:pass@127.0.0.1:5432/api2mcp?sslmode=disable"},
+		{name: "postgresql_url", value: "postgresql://gateway@db.internal/api2mcp"},
+		{name: "keyword", value: "host=127.0.0.1 port=5432 user=gateway password=secret dbname=api2mcp sslmode=disable"},
+		{name: "keyword_quoted", value: `host=127.0.0.1 dbname='api mcp' user=gateway password='s3cr3t value'`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.DatabaseURL = tc.value
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+		})
+	}
+}
+
+func TestEnvEmptyDatabaseURLIsRejected(t *testing.T) {
+	clearConfigEnv(t)
+	setTestDatabaseEnv(t)
+	t.Setenv("API2MCP_DATABASE_URL", "")
+
+	cfg, err := Load(context.Background(), fixturePath("valid.yaml"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	requireConfigError(t, cfg.Validate(), fieldDatabaseURL)
 }
 
 func TestLoadIsIdempotent(t *testing.T) {
@@ -375,6 +504,15 @@ func TestEnvBindingsCoverAllContractKeys(t *testing.T) {
 		fieldSpecMaxBytes,
 		fieldUpstreamBaseURL,
 		fieldUpstreamMaxResponseBytes,
+		fieldAPIBasePath,
+		fieldUIBasePath,
+		fieldMCPPathPrefix,
+		fieldDatabaseURL,
+		fieldDBMaxConns,
+		fieldDBConnectTimeout,
+		fieldDBQueryTimeout,
+		fieldAdminMaxRequestBytes,
+		fieldMigrateOnStart,
 	}
 	got := make([]string, 0, len(envBindings()))
 	for _, binding := range envBindings() {
