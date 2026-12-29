@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -27,16 +28,28 @@ type AdminQueryRoutes = adminquery.AdminQueryUseCase
 // Dependencies bundles the use cases consumed by the API. Nil members disable
 // the corresponding routes (returning 503) so partial wiring never panics.
 type Dependencies struct {
-	Services ServiceRoutes
-	Browsing BrowsingRoutes
-	Servers  ServerMgmtRoutes
-	Admin    AdminQueryRoutes
+	Services  ServiceRoutes
+	Browsing  BrowsingRoutes
+	Servers   ServerMgmtRoutes
+	Admin     AdminQueryRoutes
+	Testbench func(ctx context.Context, draftID, adminUserID, sourceIP, correlationID string) error
 	// Design/Mapping/Publish/Workbench are the Tool lifecycle use cases
 	// (CR-V02-0007): nil members make the corresponding /tools routes 503.
 	Design    DesignRoutes
 	Mapping   MappingRoutes
 	Publish   PublishRoutes
 	Workbench TestWorkbenchRoutes
+
+	// v0.3 management surfaces (T-V03-15). Nil members make the v0.3 routes
+	// return 503; the default-protection middleware only activates when
+	// AdminAuth and RBAC are both wired.
+	AdminAuth          AdminAuthRoutes
+	RBAC               RBACRoutes
+	ClientAuth         ClientAuthRoutes
+	Credentials        CredentialRoutes
+	Policies           PolicyRoutes
+	Audit              AuditRoutes
+	ServiceCredentials ServiceCredentialRoutes
 
 	// BasePath defaults to /api/v1 (config api_base_path).
 	BasePath string
@@ -46,8 +59,9 @@ type Dependencies struct {
 
 // API serves the management JSON endpoints.
 type API struct {
-	deps Dependencies
-	mux  *http.ServeMux
+	deps      Dependencies
+	mux       *http.ServeMux
+	routeList []routeEntry
 }
 
 // NewAPI builds the management API handler.
@@ -66,46 +80,44 @@ func NewAPI(deps Dependencies) *API {
 	return a
 }
 
-// Routes returns the http.Handler for the management API.
-func (a *API) Routes() http.Handler { return a.mux }
-
 // BasePath reports the configured API base path (CR-V02-0007): the
 // composition root uses it for reserved-path collision checks.
 func (a *API) BasePath() string { return a.deps.BasePath }
 
 func (a *API) routes() {
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/dashboard", a.handleDashboard)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/services", a.handleListServices)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/services", a.handleCreateService)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/services/{id}", a.handleGetService)
-	a.mux.HandleFunc("PATCH "+a.deps.BasePath+"/services/{id}", a.handleUpdateService)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/services/{id}/disable", a.handleDisableService)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/services/{id}/enable", a.handleEnableService)
-	a.mux.HandleFunc("DELETE "+a.deps.BasePath+"/services/{id}", a.handleDeleteService)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/services/{id}/specs", a.handleImportSpec)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/specs/{id}/operations", a.handleListOperations)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/operations/{id}", a.handleOperationDetail)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/servers", a.handleListServers)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/servers", a.handleCreateServer)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/servers/{id}", a.handleGetServer)
-	a.mux.HandleFunc("PATCH "+a.deps.BasePath+"/servers/{id}", a.handleUpdateServer)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/servers/{id}/enable", a.handleEnableServer)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/servers/{id}/disable", a.handleDisableServer)
-	a.mux.HandleFunc("DELETE "+a.deps.BasePath+"/servers/{id}", a.handleDeleteServer)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/servers/{id}/tools", a.handleAssociateTool)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/servers/{id}/client-config", a.handleClientConfig)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/tools", a.handleListTools)
+	a.requirePerm("GET", "/dashboard", a.handleDashboard, domain.PermServiceRead)
+	a.requirePerm("GET", "/services", a.handleListServices, domain.PermServiceRead)
+	a.requirePerm("POST", "/services", a.handleCreateService, domain.PermServiceWrite)
+	a.requirePerm("GET", "/services/{id}", a.handleGetService, domain.PermServiceRead)
+	a.requirePerm("PATCH", "/services/{id}", a.handleUpdateService, domain.PermServiceWrite)
+	a.requirePerm("POST", "/services/{id}/disable", a.handleDisableService, domain.PermServiceWrite)
+	a.requirePerm("POST", "/services/{id}/enable", a.handleEnableService, domain.PermServiceWrite)
+	a.requirePerm("DELETE", "/services/{id}", a.handleDeleteService, domain.PermServiceWrite)
+	a.requirePerm("POST", "/services/{id}/specs", a.handleImportSpec, domain.PermServiceWrite)
+	a.requirePerm("GET", "/specs/{id}/operations", a.handleListOperations, domain.PermServiceRead)
+	a.requirePerm("GET", "/operations/{id}", a.handleOperationDetail, domain.PermServiceRead)
+	a.requirePerm("GET", "/servers", a.handleListServers, domain.PermServerRead)
+	a.requirePerm("POST", "/servers", a.handleCreateServer, domain.PermServerWrite)
+	a.requirePerm("GET", "/servers/{id}", a.handleGetServer, domain.PermServerRead)
+	a.requirePerm("PATCH", "/servers/{id}", a.handleUpdateServer, domain.PermServerWrite)
+	a.requirePerm("POST", "/servers/{id}/enable", a.handleEnableServer, domain.PermServerWrite)
+	a.requirePerm("POST", "/servers/{id}/disable", a.handleDisableServer, domain.PermServerWrite)
+	a.requirePerm("DELETE", "/servers/{id}", a.handleDeleteServer, domain.PermServerWrite)
+	a.requirePerm("POST", "/servers/{id}/tools", a.handleAssociateTool, domain.PermServerWrite)
+	a.requirePerm("GET", "/servers/{id}/client-config", a.handleClientConfig, domain.PermServerRead)
+	a.requirePerm("GET", "/tools", a.handleListTools, domain.PermToolRead)
 	// Tool lifecycle routes (CR-V02-0007, dto-v0.2.md §4/§6).
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/tools", a.handleCreateTool)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/tools/{id}", a.handleGetTool)
-	a.mux.HandleFunc("PATCH "+a.deps.BasePath+"/tools/{id}", a.handleSaveTool)
-	a.mux.HandleFunc("DELETE "+a.deps.BasePath+"/tools/{id}", a.handleDeleteTool)
-	a.mux.HandleFunc("GET "+a.deps.BasePath+"/tools/{id}/mappings", a.handleGetMappings)
-	a.mux.HandleFunc("PUT "+a.deps.BasePath+"/tools/{id}/params", a.handleSaveParams)
-	a.mux.HandleFunc("PUT "+a.deps.BasePath+"/tools/{id}/output", a.handleSaveOutput)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/tools/{id}/test", a.handleTestTool)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/tools/{id}/publish", a.handlePublishTool)
-	a.mux.HandleFunc("POST "+a.deps.BasePath+"/tools/{id}/disable", a.handleDisableTool)
+	a.requirePerm("POST", "/tools", a.handleCreateTool, domain.PermToolWrite)
+	a.requirePerm("GET", "/tools/{id}", a.handleGetTool, domain.PermToolRead)
+	a.requirePerm("PATCH", "/tools/{id}", a.handleSaveTool, domain.PermToolWrite)
+	a.requirePerm("DELETE", "/tools/{id}", a.handleDeleteTool, domain.PermToolWrite)
+	a.requirePerm("GET", "/tools/{id}/mappings", a.handleGetMappings, domain.PermToolRead)
+	a.requirePerm("PUT", "/tools/{id}/params", a.handleSaveParams, domain.PermToolWrite)
+	a.requirePerm("PUT", "/tools/{id}/output", a.handleSaveOutput, domain.PermToolWrite)
+	a.requirePerm("POST", "/tools/{id}/test", a.handleTestTool, domain.PermToolTest)
+	a.requirePerm("POST", "/tools/{id}/publish", a.handlePublishTool, domain.PermToolPublish)
+	a.requirePerm("POST", "/tools/{id}/disable", a.handleDisableTool, domain.PermToolDisable)
+	a.routesV03()
 }
 
 func (a *API) requireServices(w http.ResponseWriter) bool {

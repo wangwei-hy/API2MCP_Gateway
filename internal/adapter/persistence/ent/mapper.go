@@ -18,27 +18,29 @@ func apiServiceFromEnt(e *generated.ApiService) domain.ApiService {
 		return domain.ApiService{}
 	}
 	return domain.ApiService{
-		ID:          e.ID,
-		Name:        e.Name,
-		Description: e.Description,
-		Tags:        cloneStrings(e.Tags),
-		BaseURL:     e.BaseURL,
-		Status:      domain.ServiceStatus(e.Status),
-		CreatedAt:   e.CreatedAt,
-		UpdatedAt:   e.UpdatedAt,
+		ID:                 e.ID,
+		Name:               e.Name,
+		Description:        e.Description,
+		Tags:               cloneStrings(e.Tags),
+		BaseURL:            e.BaseURL,
+		Status:             domain.ServiceStatus(e.Status),
+		CreatedAt:          e.CreatedAt,
+		UpdatedAt:          e.UpdatedAt,
+		ActiveCredentialID: cloneStringPtr(e.ActiveCredentialID),
 	}
 }
 
 func apiServiceToEnt(s domain.ApiService) *generated.ApiService {
 	return &generated.ApiService{
-		ID:          s.ID,
-		Name:        s.Name,
-		Description: s.Description,
-		Tags:        cloneStrings(s.Tags),
-		BaseURL:     s.BaseURL,
-		Status:      string(s.Status),
-		CreatedAt:   s.CreatedAt,
-		UpdatedAt:   s.UpdatedAt,
+		ID:                 s.ID,
+		Name:               s.Name,
+		Description:        s.Description,
+		Tags:               cloneStrings(s.Tags),
+		BaseURL:            s.BaseURL,
+		Status:             string(s.Status),
+		CreatedAt:          s.CreatedAt,
+		UpdatedAt:          s.UpdatedAt,
+		ActiveCredentialID: cloneStringPtr(s.ActiveCredentialID),
 	}
 }
 

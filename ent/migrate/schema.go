@@ -3,11 +3,78 @@
 package migrate
 
 import (
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/dialect/sql/schema"
 	"entgo.io/ent/schema/field"
 )
 
 var (
+	// AdminSessionsColumns holds the columns for the "admin_sessions" table.
+	AdminSessionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "admin_user_id", Type: field.TypeString},
+		{Name: "token_hash", Type: field.TypeString},
+		{Name: "csrf_token_hash", Type: field.TypeString},
+		{Name: "absolute_expires_at", Type: field.TypeTime},
+		{Name: "last_seen_at", Type: field.TypeTime},
+		{Name: "idle_expires_at", Type: field.TypeTime},
+		{Name: "revoked", Type: field.TypeBool, Default: false},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// AdminSessionsTable holds the schema information for the "admin_sessions" table.
+	AdminSessionsTable = &schema.Table{
+		Name:       "admin_sessions",
+		Columns:    AdminSessionsColumns,
+		PrimaryKey: []*schema.Column{AdminSessionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "adminsession_token_hash",
+				Unique:  true,
+				Columns: []*schema.Column{AdminSessionsColumns[2]},
+			},
+			{
+				Name:    "adminsession_admin_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{AdminSessionsColumns[1]},
+			},
+			{
+				Name:    "adminsession_absolute_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{AdminSessionsColumns[4]},
+			},
+		},
+	}
+	// AdminUsersColumns holds the columns for the "admin_users" table.
+	AdminUsersColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "username", Type: field.TypeString},
+		{Name: "password_hash", Type: field.TypeString},
+		{Name: "status", Type: field.TypeString, Default: "active"},
+		{Name: "must_change_password", Type: field.TypeBool, Default: false},
+		{Name: "auth_version", Type: field.TypeInt64, Default: 1},
+		{Name: "failed_login_count", Type: field.TypeInt, Default: 0},
+		{Name: "locked_until", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// AdminUsersTable holds the schema information for the "admin_users" table.
+	AdminUsersTable = &schema.Table{
+		Name:       "admin_users",
+		Columns:    AdminUsersColumns,
+		PrimaryKey: []*schema.Column{AdminUsersColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "adminuser_username",
+				Unique:  true,
+				Columns: []*schema.Column{AdminUsersColumns[1]},
+			},
+			{
+				Name:    "adminuser_status",
+				Unique:  false,
+				Columns: []*schema.Column{AdminUsersColumns[3]},
+			},
+		},
+	}
 	// APIServicesColumns holds the columns for the "api_services" table.
 	APIServicesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true},
@@ -18,12 +85,242 @@ var (
 		{Name: "status", Type: field.TypeString, Default: "Active"},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "active_credential_id", Type: field.TypeString, Nullable: true},
 	}
 	// APIServicesTable holds the schema information for the "api_services" table.
 	APIServicesTable = &schema.Table{
 		Name:       "api_services",
 		Columns:    APIServicesColumns,
 		PrimaryKey: []*schema.Column{APIServicesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "apiservice_active_credential_id",
+				Unique:  false,
+				Columns: []*schema.Column{APIServicesColumns[8]},
+			},
+		},
+	}
+	// AuditEventsColumns holds the columns for the "audit_events" table.
+	AuditEventsColumns = []*schema.Column{
+		{Name: "audit_id", Type: field.TypeString, Unique: true},
+		{Name: "occurred_at", Type: field.TypeTime},
+		{Name: "actor_type", Type: field.TypeString},
+		{Name: "actor_id", Type: field.TypeString, Default: ""},
+		{Name: "action", Type: field.TypeString},
+		{Name: "resource_type", Type: field.TypeString},
+		{Name: "resource_id", Type: field.TypeString, Default: ""},
+		{Name: "outcome", Type: field.TypeString},
+		{Name: "reason_code", Type: field.TypeString, Default: ""},
+		{Name: "policy_version", Type: field.TypeInt64, Nullable: true},
+		{Name: "confirmation_required", Type: field.TypeBool, Nullable: true},
+		{Name: "test", Type: field.TypeBool, Default: false},
+		{Name: "user_identity", Type: field.TypeString, Nullable: true},
+		{Name: "source_ip", Type: field.TypeString, Default: ""},
+		{Name: "user_agent", Type: field.TypeString, Default: ""},
+		{Name: "correlation_id", Type: field.TypeString, Default: ""},
+		{Name: "details", Type: field.TypeJSON, Nullable: true},
+	}
+	// AuditEventsTable holds the schema information for the "audit_events" table.
+	AuditEventsTable = &schema.Table{
+		Name:       "audit_events",
+		Columns:    AuditEventsColumns,
+		PrimaryKey: []*schema.Column{AuditEventsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "auditevent_occurred_at_audit_id",
+				Unique:  false,
+				Columns: []*schema.Column{AuditEventsColumns[1], AuditEventsColumns[0]},
+			},
+			{
+				Name:    "auditevent_actor_type_actor_id_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{AuditEventsColumns[2], AuditEventsColumns[3], AuditEventsColumns[1]},
+			},
+			{
+				Name:    "auditevent_action_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{AuditEventsColumns[4], AuditEventsColumns[1]},
+			},
+			{
+				Name:    "auditevent_resource_type_resource_id",
+				Unique:  false,
+				Columns: []*schema.Column{AuditEventsColumns[5], AuditEventsColumns[6]},
+			},
+			{
+				Name:    "auditevent_outcome",
+				Unique:  false,
+				Columns: []*schema.Column{AuditEventsColumns[7]},
+			},
+			{
+				Name:    "auditevent_test_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{AuditEventsColumns[11], AuditEventsColumns[1]},
+			},
+		},
+	}
+	// ClientAPIKeysColumns holds the columns for the "client_api_keys" table.
+	ClientAPIKeysColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "client_id", Type: field.TypeString},
+		{Name: "name", Type: field.TypeString},
+		{Name: "prefix", Type: field.TypeString},
+		{Name: "last4", Type: field.TypeString, Default: ""},
+		{Name: "key_hash", Type: field.TypeString},
+		{Name: "status", Type: field.TypeString, Default: "active"},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "rotation", Type: field.TypeInt, Default: 1},
+		{Name: "failed_count", Type: field.TypeInt, Default: 0},
+		{Name: "backoff_until", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ClientAPIKeysTable holds the schema information for the "client_api_keys" table.
+	ClientAPIKeysTable = &schema.Table{
+		Name:       "client_api_keys",
+		Columns:    ClientAPIKeysColumns,
+		PrimaryKey: []*schema.Column{ClientAPIKeysColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "clientapikey_key_hash",
+				Unique:  true,
+				Columns: []*schema.Column{ClientAPIKeysColumns[5]},
+			},
+			{
+				Name:    "clientapikey_client_id",
+				Unique:  false,
+				Columns: []*schema.Column{ClientAPIKeysColumns[1]},
+			},
+			{
+				Name:    "clientapikey_prefix",
+				Unique:  false,
+				Columns: []*schema.Column{ClientAPIKeysColumns[3]},
+			},
+		},
+	}
+	// ClientsColumns holds the columns for the "clients" table.
+	ClientsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "name", Type: field.TypeString},
+		{Name: "status", Type: field.TypeString, Default: "active"},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ClientsTable holds the schema information for the "clients" table.
+	ClientsTable = &schema.Table{
+		Name:       "clients",
+		Columns:    ClientsColumns,
+		PrimaryKey: []*schema.Column{ClientsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "clientidentity_status",
+				Unique:  false,
+				Columns: []*schema.Column{ClientsColumns[2]},
+			},
+		},
+	}
+	// ClientJwtIdentityMappingsColumns holds the columns for the "client_jwt_identity_mappings" table.
+	ClientJwtIdentityMappingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "issuer", Type: field.TypeString},
+		{Name: "subject", Type: field.TypeString},
+		{Name: "client_id", Type: field.TypeString},
+		{Name: "config_name", Type: field.TypeString, Default: "default"},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ClientJwtIdentityMappingsTable holds the schema information for the "client_jwt_identity_mappings" table.
+	ClientJwtIdentityMappingsTable = &schema.Table{
+		Name:       "client_jwt_identity_mappings",
+		Columns:    ClientJwtIdentityMappingsColumns,
+		PrimaryKey: []*schema.Column{ClientJwtIdentityMappingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "clientjwtidentitymapping_issuer_subject",
+				Unique:  true,
+				Columns: []*schema.Column{ClientJwtIdentityMappingsColumns[1], ClientJwtIdentityMappingsColumns[2]},
+			},
+			{
+				Name:    "clientjwtidentitymapping_client_id",
+				Unique:  false,
+				Columns: []*schema.Column{ClientJwtIdentityMappingsColumns[3]},
+			},
+		},
+	}
+	// ClientRoleBindingsColumns holds the columns for the "client_role_bindings" table.
+	ClientRoleBindingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "client_id", Type: field.TypeString},
+		{Name: "role_id", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ClientRoleBindingsTable holds the schema information for the "client_role_bindings" table.
+	ClientRoleBindingsTable = &schema.Table{
+		Name:       "client_role_bindings",
+		Columns:    ClientRoleBindingsColumns,
+		PrimaryKey: []*schema.Column{ClientRoleBindingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "clientrolebinding_client_id_role_id",
+				Unique:  true,
+				Columns: []*schema.Column{ClientRoleBindingsColumns[1], ClientRoleBindingsColumns[2]},
+			},
+			{
+				Name:    "clientrolebinding_role_id",
+				Unique:  false,
+				Columns: []*schema.Column{ClientRoleBindingsColumns[2]},
+			},
+		},
+	}
+	// CredentialsColumns holds the columns for the "credentials" table.
+	CredentialsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "name", Type: field.TypeString},
+		{Name: "type", Type: field.TypeString},
+		{Name: "header_name", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: "active"},
+		{Name: "active_version", Type: field.TypeInt64, Default: 1},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+	}
+	// CredentialsTable holds the schema information for the "credentials" table.
+	CredentialsTable = &schema.Table{
+		Name:       "credentials",
+		Columns:    CredentialsColumns,
+		PrimaryKey: []*schema.Column{CredentialsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "credential_status",
+				Unique:  false,
+				Columns: []*schema.Column{CredentialsColumns[4]},
+			},
+		},
+	}
+	// CredentialVersionsColumns holds the columns for the "credential_versions" table.
+	CredentialVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "credential_id", Type: field.TypeString},
+		{Name: "version", Type: field.TypeInt64},
+		{Name: "ciphertext", Type: field.TypeBytes},
+		{Name: "nonce", Type: field.TypeBytes},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// CredentialVersionsTable holds the schema information for the "credential_versions" table.
+	CredentialVersionsTable = &schema.Table{
+		Name:       "credential_versions",
+		Columns:    CredentialVersionsColumns,
+		PrimaryKey: []*schema.Column{CredentialVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "credentialversion_credential_id_version",
+				Unique:  true,
+				Columns: []*schema.Column{CredentialVersionsColumns[1], CredentialVersionsColumns[2]},
+			},
+			{
+				Name:    "credentialversion_credential_id",
+				Unique:  false,
+				Columns: []*schema.Column{CredentialVersionsColumns[1]},
+			},
+		},
 	}
 	// McpServersColumns holds the columns for the "mcp_servers" table.
 	McpServersColumns = []*schema.Column{
@@ -145,6 +442,25 @@ var (
 			},
 		},
 	}
+	// PermissionsColumns holds the columns for the "permissions" table.
+	PermissionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "key", Type: field.TypeString},
+		{Name: "description", Type: field.TypeString, Default: ""},
+	}
+	// PermissionsTable holds the schema information for the "permissions" table.
+	PermissionsTable = &schema.Table{
+		Name:       "permissions",
+		Columns:    PermissionsColumns,
+		PrimaryKey: []*schema.Column{PermissionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "permission_key",
+				Unique:  true,
+				Columns: []*schema.Column{PermissionsColumns[1]},
+			},
+		},
+	}
 	// PublishedToolVersionsColumns holds the columns for the "published_tool_versions" table.
 	PublishedToolVersionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true},
@@ -171,6 +487,54 @@ var (
 				Name:    "publishedtoolversion_tool_id_version",
 				Unique:  true,
 				Columns: []*schema.Column{PublishedToolVersionsColumns[4], PublishedToolVersionsColumns[1]},
+			},
+		},
+	}
+	// RolesColumns holds the columns for the "roles" table.
+	RolesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "name", Type: field.TypeString},
+		{Name: "builtin", Type: field.TypeBool, Default: false},
+		{Name: "description", Type: field.TypeString, Default: ""},
+		{Name: "permissions", Type: field.TypeJSON, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// RolesTable holds the schema information for the "roles" table.
+	RolesTable = &schema.Table{
+		Name:       "roles",
+		Columns:    RolesColumns,
+		PrimaryKey: []*schema.Column{RolesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "role_name",
+				Unique:  true,
+				Columns: []*schema.Column{RolesColumns[1]},
+			},
+		},
+	}
+	// RoleBindingsColumns holds the columns for the "role_bindings" table.
+	RoleBindingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "user_id", Type: field.TypeString},
+		{Name: "role_id", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// RoleBindingsTable holds the schema information for the "role_bindings" table.
+	RoleBindingsTable = &schema.Table{
+		Name:       "role_bindings",
+		Columns:    RoleBindingsColumns,
+		PrimaryKey: []*schema.Column{RoleBindingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "rolebinding_user_id_role_id",
+				Unique:  true,
+				Columns: []*schema.Column{RoleBindingsColumns[1], RoleBindingsColumns[2]},
+			},
+			{
+				Name:    "rolebinding_role_id",
+				Unique:  false,
+				Columns: []*schema.Column{RoleBindingsColumns[2]},
 			},
 		},
 	}
@@ -295,21 +659,70 @@ var (
 			},
 		},
 	}
+	// ToolPoliciesColumns holds the columns for the "tool_policies" table.
+	ToolPoliciesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tool_id", Type: field.TypeString},
+		{Name: "risk_level", Type: field.TypeString, Default: "unclassified"},
+		{Name: "allow_roles", Type: field.TypeJSON, Nullable: true},
+		{Name: "allow_client_ids", Type: field.TypeJSON, Nullable: true},
+		{Name: "deny_client_ids", Type: field.TypeJSON, Nullable: true},
+		{Name: "allow_all_authenticated", Type: field.TypeBool, Default: false},
+		{Name: "rate_limit_per_minute", Type: field.TypeInt, Default: 0},
+		{Name: "confirmation_required", Type: field.TypeBool, Default: false},
+		{Name: "policy_version", Type: field.TypeInt64, Default: 1},
+		{Name: "source", Type: field.TypeString, Default: "migration"},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ToolPoliciesTable holds the schema information for the "tool_policies" table.
+	ToolPoliciesTable = &schema.Table{
+		Name:       "tool_policies",
+		Columns:    ToolPoliciesColumns,
+		PrimaryKey: []*schema.Column{ToolPoliciesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "toolpolicy_tool_id",
+				Unique:  true,
+				Columns: []*schema.Column{ToolPoliciesColumns[1]},
+			},
+			{
+				Name:    "toolpolicy_source",
+				Unique:  false,
+				Columns: []*schema.Column{ToolPoliciesColumns[10]},
+			},
+		},
+	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		AdminSessionsTable,
+		AdminUsersTable,
 		APIServicesTable,
+		AuditEventsTable,
+		ClientAPIKeysTable,
+		ClientsTable,
+		ClientJwtIdentityMappingsTable,
+		ClientRoleBindingsTable,
+		CredentialsTable,
+		CredentialVersionsTable,
 		McpServersTable,
 		OperationsTable,
 		OutputMappingsTable,
 		ParameterMappingsTable,
+		PermissionsTable,
 		PublishedToolVersionsTable,
+		RolesTable,
+		RoleBindingsTable,
 		ServerToolAssociationsTable,
 		SpecVersionsTable,
 		ToolDraftsTable,
+		ToolPoliciesTable,
 	}
 )
 
 func init() {
+	ClientsTable.Annotation = &entsql.Annotation{
+		Table: "clients",
+	}
 	OperationsTable.ForeignKeys[0].RefTable = SpecVersionsTable
 	OutputMappingsTable.ForeignKeys[0].RefTable = ToolDraftsTable
 	ParameterMappingsTable.ForeignKeys[0].RefTable = ToolDraftsTable

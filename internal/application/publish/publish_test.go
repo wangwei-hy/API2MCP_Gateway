@@ -23,24 +23,28 @@ import (
 // ---------------------------------------------------------------------------
 
 type fakeStore struct {
-	drafts     map[string]domain.ToolDraft
-	published  map[string][]domain.PublishedToolVersion
-	params     map[string][]domain.ParameterMapping
-	outputs    map[string][]domain.OutputMapping
-	operations map[string]domain.Operation
-	specs      map[string]domain.SpecVersion
-	services   map[string]domain.ApiService
+	drafts      map[string]domain.ToolDraft
+	published   map[string][]domain.PublishedToolVersion
+	params      map[string][]domain.ParameterMapping
+	outputs     map[string][]domain.OutputMapping
+	operations  map[string]domain.Operation
+	specs       map[string]domain.SpecVersion
+	services    map[string]domain.ApiService
+	policies    map[string]domain.ToolPolicy
+	credentials map[string]domain.Credential
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		drafts:     make(map[string]domain.ToolDraft),
-		published:  make(map[string][]domain.PublishedToolVersion),
-		params:     make(map[string][]domain.ParameterMapping),
-		outputs:    make(map[string][]domain.OutputMapping),
-		operations: make(map[string]domain.Operation),
-		specs:      make(map[string]domain.SpecVersion),
-		services:   make(map[string]domain.ApiService),
+		drafts:      make(map[string]domain.ToolDraft),
+		published:   make(map[string][]domain.PublishedToolVersion),
+		params:      make(map[string][]domain.ParameterMapping),
+		outputs:     make(map[string][]domain.OutputMapping),
+		operations:  make(map[string]domain.Operation),
+		specs:       make(map[string]domain.SpecVersion),
+		services:    make(map[string]domain.ApiService),
+		policies:    make(map[string]domain.ToolPolicy),
+		credentials: make(map[string]domain.Credential),
 	}
 }
 
@@ -78,24 +82,32 @@ func (s *fakeStore) clone() *fakeStore {
 	for id, service := range s.services {
 		out.services[id] = service
 	}
+	for id, policy := range s.policies {
+		out.policies[id] = policy
+	}
+	for id, credential := range s.credentials {
+		out.credentials[id] = credential
+	}
 	return out
 }
 
 type fakeBackend struct {
 	committed *fakeStore
 
-	getErr             error
-	getNil             bool
-	listParamsErr      error
-	listOutputsErr     error
-	opGetErr           error
-	specGetErr         error
-	serviceGetErr      error
-	latestErr          error
-	createPublishedErr error
-	updateDraftErr     error
-	dissolveErr        error
-	commitErr          error
+	getErr               error
+	getNil               bool
+	listParamsErr        error
+	listOutputsErr       error
+	opGetErr             error
+	specGetErr           error
+	serviceGetErr        error
+	credentialGetErr     error
+	credentialVersionErr error
+	latestErr            error
+	createPublishedErr   error
+	updateDraftErr       error
+	dissolveErr          error
+	commitErr            error
 
 	onGetDraft        func()
 	onListParams      func()
@@ -391,6 +403,113 @@ func (r *fakeServices) Delete(context.Context, string) error {
 	return errors.New("fake: Delete is not used")
 }
 
+type fakePolicies struct {
+	backend *fakeBackend
+	store   *fakeStore
+}
+
+var _ ports.ToolPolicyRepository = (*fakePolicies)(nil)
+
+func (r *fakePolicies) Create(_ context.Context, p *domain.ToolPolicy) error {
+	if p == nil {
+		return errors.New("fake: nil policy")
+	}
+	r.store.policies[p.ToolID] = *p
+	return nil
+}
+
+func (r *fakePolicies) GetByTool(_ context.Context, toolID string) (*domain.ToolPolicy, error) {
+	if r.backend.getErr != nil {
+		return nil, r.backend.getErr
+	}
+	policy, ok := r.store.policies[toolID]
+	if !ok {
+		return nil, domain.NewError(domain.CategoryInternal, domain.CodeNotFound, "resource not found")
+	}
+	copied := policy
+	return &copied, nil
+}
+
+func (r *fakePolicies) Update(_ context.Context, p *domain.ToolPolicy) error {
+	if p == nil {
+		return errors.New("fake: nil policy")
+	}
+	r.store.policies[p.ToolID] = *p
+	return nil
+}
+
+func (r *fakePolicies) ListBySource(context.Context, domain.ToolPolicySource, ports.Page) ([]domain.ToolPolicy, int, error) {
+	return nil, 0, errors.New("fake: ListBySource is not used")
+}
+
+func (r *fakePolicies) Delete(_ context.Context, toolID string) error {
+	delete(r.store.policies, toolID)
+	return nil
+}
+
+type fakeCredentials struct {
+	backend *fakeBackend
+	store   *fakeStore
+}
+
+var _ ports.CredentialRepository = (*fakeCredentials)(nil)
+
+func (r *fakeCredentials) Create(context.Context, *domain.Credential) error {
+	return errors.New("fake: Create is not used")
+}
+
+func (r *fakeCredentials) Get(_ context.Context, id string) (*domain.Credential, error) {
+	if r.backend.serviceGetErr != nil && r.backend.credentialGetErr == nil {
+		// fall through: credential lookups are independent of service errors
+	}
+	if r.backend.credentialGetErr != nil {
+		return nil, r.backend.credentialGetErr
+	}
+	credential, ok := r.store.credentials[id]
+	if !ok {
+		return nil, domain.NewError(domain.CategoryInternal, domain.CodeNotFound, "resource not found")
+	}
+	copied := credential
+	return &copied, nil
+}
+
+func (r *fakeCredentials) List(context.Context, ports.Page) ([]domain.Credential, int, error) {
+	return nil, 0, errors.New("fake: List is not used")
+}
+
+func (r *fakeCredentials) Update(context.Context, *domain.Credential) error {
+	return errors.New("fake: Update is not used")
+}
+
+func (r *fakeCredentials) Delete(context.Context, string) error {
+	return errors.New("fake: Delete is not used")
+}
+
+func (r *fakeCredentials) CreateVersion(context.Context, *domain.CredentialVersion) error {
+	return errors.New("fake: CreateVersion is not used")
+}
+
+func (r *fakeCredentials) GetActiveVersion(_ context.Context, credentialID string) (*domain.CredentialVersion, error) {
+	if r.backend.credentialVersionErr != nil {
+		return nil, r.backend.credentialVersionErr
+	}
+	credential, ok := r.store.credentials[credentialID]
+	if !ok || credential.ActiveVersion < 1 {
+		return nil, domain.NewError(domain.CategoryInternal, domain.CodeNotFound, "resource not found")
+	}
+	return &domain.CredentialVersion{
+		CredentialID: credentialID,
+		Version:      credential.ActiveVersion,
+		Ciphertext:   []byte{1, 2, 3},
+		Nonce:        []byte{4, 5, 6},
+		CreatedAt:    fixedNow,
+	}, nil
+}
+
+func (r *fakeCredentials) References(context.Context, string) ([]ports.Reference, error) {
+	return nil, errors.New("fake: References is not used")
+}
+
 type fakeServers struct {
 	backend *fakeBackend
 }
@@ -459,17 +578,19 @@ func (r *fakeServers) DissolveOnDisable(ctx context.Context, toolID string) erro
 type fakeUoW struct {
 	backend *fakeBackend
 
-	withoutTools      bool
-	withoutParams     bool
-	withoutOutputs    bool
-	withoutOperations bool
-	withoutSpecs      bool
-	withoutServices   bool
-	withoutServers    bool
-	withinErr         error
-	withinCalls       int
-	commitCalls       int
-	rollbackCalls     int
+	withoutTools       bool
+	withoutParams      bool
+	withoutOutputs     bool
+	withoutOperations  bool
+	withoutSpecs       bool
+	withoutServices    bool
+	withoutServers     bool
+	withoutPolicies    bool
+	withoutCredentials bool
+	withinErr          error
+	withinCalls        int
+	commitCalls        int
+	rollbackCalls      int
 }
 
 var _ ports.UnitOfWork = (*fakeUoW)(nil)
@@ -504,6 +625,12 @@ func (u *fakeUoW) Within(ctx context.Context, fn func(ports.Repositories) error)
 	}
 	if !u.withoutServers {
 		repos.Servers = &fakeServers{backend: u.backend}
+	}
+	if !u.withoutPolicies {
+		repos.ToolPolicies = &fakePolicies{backend: u.backend, store: tx}
+	}
+	if !u.withoutCredentials {
+		repos.Credentials = &fakeCredentials{backend: u.backend, store: tx}
 	}
 	if err := fn(repos); err != nil {
 		u.rollbackCalls++
@@ -608,12 +735,12 @@ func baseMappings() []domain.ParameterMapping {
 			Hidden:       true,
 		},
 		{
-			Name:            "tenantKey",
-			Type:            "string",
-			Location:        domain.LocationHeader,
-			TargetField:     "X-Tenant-Key",
-			Hidden:          true,
-			CredentialRefID: strPtr("cred_01"),
+			Name:         "tenantKey",
+			Type:         "string",
+			Location:     domain.LocationHeader,
+			TargetField:  "X-Tenant-Key",
+			Hidden:       true,
+			DefaultValue: "fixed-tenant",
 		},
 	}
 }
@@ -627,6 +754,23 @@ func baseOutputs() []domain.OutputMapping {
 	}
 }
 
+// basePolicy returns the publishable Medium-risk policy for the fixture draft
+// (P8/P9 pass: Medium with allow-all and no confirmation requirement).
+func basePolicy(toolID string) domain.ToolPolicy {
+	return domain.ToolPolicy{
+		ToolID:                toolID,
+		RiskLevel:             domain.RiskMedium,
+		AllowRoles:            []string{},
+		AllowClientIDs:        []string{},
+		DenyClientIDs:         []string{},
+		AllowAllAuthenticated: true,
+		RateLimitPerMinute:    0,
+		ConfirmationRequired:  false,
+		PolicyVersion:         1,
+		Source:                domain.ToolPolicySourceAdmin,
+	}
+}
+
 func (h *harness) seedFixture() {
 	h.seedDraft(baseDraft("d1"))
 	h.seedParams("d1", baseMappings())
@@ -634,6 +778,7 @@ func (h *harness) seedFixture() {
 	h.seedOperation(baseOperation())
 	h.seedSpec(domain.SpecVersion{ID: "spec-1", ServiceID: "svc-1", Version: "1.0.0"})
 	h.seedService(domain.ApiService{ID: "svc-1", Name: "pets", Status: domain.ServiceStatusActive})
+	h.seedPolicy(basePolicy("d1"))
 }
 
 func (h *harness) seedDraft(draft domain.ToolDraft) {
@@ -669,6 +814,14 @@ func (h *harness) seedSpec(spec domain.SpecVersion) {
 
 func (h *harness) seedService(service domain.ApiService) {
 	h.backend.committed.services[service.ID] = service
+}
+
+func (h *harness) seedPolicy(p domain.ToolPolicy) {
+	h.backend.committed.policies[p.ToolID] = p
+}
+
+func (h *harness) seedCredential(c domain.Credential) {
+	h.backend.committed.credentials[c.ID] = c
 }
 
 func requireGatewayError(t *testing.T, err error, category domain.ErrorCategory, code string) *domain.GatewayError {
@@ -732,8 +885,8 @@ func TestPublishSuccessBuildsImmutableSnapshotAndUpdatesStatus(t *testing.T) {
 	if snapshot.SourceOperationID != "op-1" || snapshot.SourceSpecVersionID != "spec-1" {
 		t.Fatalf("snapshot source = %q/%q", snapshot.SourceOperationID, snapshot.SourceSpecVersionID)
 	}
-	if !reflect.DeepEqual(snapshot.CredentialRefIDs, []string{"cred_01"}) {
-		t.Fatalf("CredentialRefIDs = %v, want [cred_01]", snapshot.CredentialRefIDs)
+	if len(snapshot.CredentialRefIDs) != 0 {
+		t.Fatalf("CredentialRefIDs = %v, want empty under P6 (CR-V03-0001)", snapshot.CredentialRefIDs)
 	}
 	if snapshot.ProtocolMetadata["protocol_version"] != "2025-06-18" {
 		t.Fatalf("protocol_version = %v", snapshot.ProtocolMetadata["protocol_version"])
@@ -768,8 +921,8 @@ func TestPublishSuccessBuildsImmutableSnapshotAndUpdatesStatus(t *testing.T) {
 	if len(snapshot.ParameterMappings) != 4 {
 		t.Fatalf("ParameterMappings len = %d, want 4", len(snapshot.ParameterMappings))
 	}
-	if ref := snapshot.ParameterMappings[3].CredentialRefID; ref == nil || *ref != "cred_01" {
-		t.Fatalf("snapshot credential placeholder = %v, want cred_01", ref)
+	if ref := snapshot.ParameterMappings[3].CredentialRefID; ref != nil {
+		t.Fatalf("snapshot credential placeholder = %v, want nil under P6 (CR-V03-0001)", ref)
 	}
 	if len(snapshot.OutputMappings) != 4 {
 		t.Fatalf("OutputMappings len = %d, want 4", len(snapshot.OutputMappings))
@@ -973,18 +1126,17 @@ func TestPublishValidationFailuresProduceNoWrites(t *testing.T) {
 			wantField: "parameter_mappings[2].hidden", wantSubstr: "fixed default value",
 		},
 		{
-			name: "parameter_hidden_placeholder_without_fixed_value_for_required_upstream",
+			name: "parameter_hidden_hidden_without_any_value_for_required_upstream",
 			mutate: func(h *harness) {
 				ms := baseMappings()
 				ms[1].Hidden = true
-				ms[1].CredentialRefID = strPtr("cred_02")
 				ms[1].DefaultValue = nil
 				h.seedParams("d1", ms)
 				op := baseOperation()
 				op.Parameters[1].Required = true
 				h.seedOperation(op)
 			},
-			wantField: "parameter_mappings[1].credential_ref_id", wantSubstr: "without a fixed value",
+			wantField: "parameter_mappings[1].hidden", wantSubstr: "fixed default value",
 		},
 		{
 			name: "parameter_invalid_location",
@@ -1119,33 +1271,65 @@ func TestPublishValidationFailuresProduceNoWrites(t *testing.T) {
 			wantField: "source_spec_version_id", wantSubstr: "required",
 		},
 
-		// (e) CredentialRefID placeholder format.
+		// P6 (v0.3; replaces v0.2 (e) per CR-V03-0001): any non-empty Tool-level
+		// credential reference placeholder fails publish validation.
 		{
-			name: "credential_ref_empty",
+			name: "credential_ref_non_empty_rejected",
 			mutate: func(h *harness) {
 				ms := baseMappings()
-				ms[3].CredentialRefID = strPtr("")
+				ms[3].CredentialRefID = strPtr("cred_01")
 				h.seedParams("d1", ms)
 			},
-			wantField: "parameter_mappings[3].credential_ref_id", wantSubstr: "[A-Za-z0-9_-]{1,64}",
+			wantField: "parameter_mappings[3].credential_ref_id", wantSubstr: "no longer valid",
 		},
 		{
-			name: "credential_ref_invalid_chars",
+			name: "credential_ref_bad_chars_rejected",
 			mutate: func(h *harness) {
 				ms := baseMappings()
 				ms[3].CredentialRefID = strPtr("bad ref!")
 				h.seedParams("d1", ms)
 			},
-			wantField: "parameter_mappings[3].credential_ref_id", wantSubstr: "[A-Za-z0-9_-]{1,64}",
+			wantField: "parameter_mappings[3].credential_ref_id", wantSubstr: "no longer valid",
+		},
+
+		// P8: a missing or unconfirmed ToolPolicy fails publish validation.
+		{
+			name: "policy_missing",
+			mutate: func(h *harness) {
+				delete(h.backend.committed.policies, "d1")
+			},
+			wantField: "policy.risk_level", wantSubstr: "confirmed ToolPolicy is required",
 		},
 		{
-			name: "credential_ref_too_long",
+			name: "policy_unclassified",
 			mutate: func(h *harness) {
-				ms := baseMappings()
-				ms[3].CredentialRefID = strPtr(strings.Repeat("a", 65))
-				h.seedParams("d1", ms)
+				pol := basePolicy("d1")
+				pol.RiskLevel = domain.RiskUnclassified
+				h.seedPolicy(pol)
 			},
-			wantField: "parameter_mappings[3].credential_ref_id", wantSubstr: "[A-Za-z0-9_-]{1,64}",
+			wantField: "policy.risk_level", wantSubstr: "risk confirmation or valid policy required",
+		},
+		{
+			name: "policy_high_with_allow_all",
+			mutate: func(h *harness) {
+				pol := basePolicy("d1")
+				pol.RiskLevel = domain.RiskHigh
+				pol.AllowAllAuthenticated = true
+				h.seedPolicy(pol)
+			},
+			wantField: "policy.risk_level", wantSubstr: "risk confirmation or valid policy required",
+		},
+		{
+			name: "policy_critical_without_rate_limit",
+			mutate: func(h *harness) {
+				pol := basePolicy("d1")
+				pol.RiskLevel = domain.RiskCritical
+				pol.AllowAllAuthenticated = false
+				pol.AllowRoles = []string{"role:security-administrator"}
+				pol.ConfirmationRequired = true
+				h.seedPolicy(pol)
+			},
+			wantField: "policy.risk_level", wantSubstr: "risk confirmation or valid policy required",
 		},
 	}
 
@@ -1204,7 +1388,8 @@ func TestPublishCollectsMultipleValidationDetails(t *testing.T) {
 	if !hasDetail(gatewayErr.Details, "input_schema.additionalProperties", "false") {
 		t.Fatalf("missing input schema detail: %+v", gatewayErr.Details)
 	}
-	if !hasDetail(gatewayErr.Details, "parameter_mappings[3].credential_ref_id", "credential reference") {
+	if !hasDetail(gatewayErr.Details, "parameter_mappings[3].credential_ref_id", "credential reference") ||
+		!hasDetail(gatewayErr.Details, "parameter_mappings[3].credential_ref_id", "no longer valid") {
 		t.Fatalf("missing credential detail: %+v", gatewayErr.Details)
 	}
 	if !hasDetail(gatewayErr.Details, "output_mappings[0].field_path", "required") {
@@ -1695,7 +1880,6 @@ func TestPublishedSnapshotIsDeepCopiedFromDraftAndMappings(t *testing.T) {
 	got.Snapshot.ParameterMappings[0].RenamedTo = "changed"
 	got.Snapshot.OutputMappings[0].NewName = "changed"
 	got.Snapshot.ProtocolMetadata["protocol_version"] = "changed"
-
 	stored := h.backend.committed.published["d1"][0].Snapshot
 	if stored.InputSchema["properties"].(map[string]any)["id"].(map[string]any)["type"] != "string" {
 		t.Fatal("stored snapshot input schema shares state with returned result")
@@ -1715,7 +1899,7 @@ func TestPublishedSnapshotIsDeepCopiedFromDraftAndMappings(t *testing.T) {
 	draft.InputSchema["properties"].(map[string]any)["id"].(map[string]any)["type"] = "integer"
 	h.backend.committed.drafts["d1"] = draft
 	h.backend.committed.params["d1"][0].RenamedTo = "changedAgain"
-	h.backend.committed.params["d1"][3].CredentialRefID = strPtr("changed_ref")
+	h.backend.committed.params["d1"][3].DefaultValue = "changedValue"
 	storedAgain := h.backend.committed.published["d1"][0].Snapshot
 	if storedAgain.InputSchema["properties"].(map[string]any)["id"].(map[string]any)["type"] != "string" {
 		t.Fatal("stored snapshot input schema shares state with draft")
@@ -1723,12 +1907,15 @@ func TestPublishedSnapshotIsDeepCopiedFromDraftAndMappings(t *testing.T) {
 	if storedAgain.ParameterMappings[0].RenamedTo != "id" {
 		t.Fatal("stored snapshot parameter mappings share state with mapping store")
 	}
-	if storedAgain.ParameterMappings[3].CredentialRefID == nil || *storedAgain.ParameterMappings[3].CredentialRefID != "cred_01" {
-		t.Fatal("stored snapshot credential placeholder shares state with mapping store")
+	if storedAgain.ParameterMappings[3].CredentialRefID != nil {
+		t.Fatal("stored snapshot credential placeholder must stay nil under P6")
+	}
+	if storedAgain.ParameterMappings[3].DefaultValue == nil || storedAgain.ParameterMappings[3].DefaultValue == "changedValue" {
+		t.Fatal("stored snapshot default value shares state with mapping store")
 	}
 }
 
-func TestPublishCredentialRefIDsAreDeduplicatedAndSorted(t *testing.T) {
+func TestPublishCredentialRefIDsAreRejectedByP6(t *testing.T) {
 	h := newHarness()
 	h.seedFixture()
 	ms := baseMappings()
@@ -1744,12 +1931,15 @@ func TestPublishCredentialRefIDsAreDeduplicatedAndSorted(t *testing.T) {
 	)
 	h.seedParams("d1", ms)
 
-	got, err := h.uc.Publish(context.Background(), "d1")
-	if err != nil {
-		t.Fatalf("Publish() error = %v", err)
+	_, err := h.uc.Publish(context.Background(), "d1")
+	gatewayErr := requireGatewayError(t, err, domain.CategoryValidation, domain.CodePublishValidationFailed)
+	// All three placeholder mappings are reported (mapping 3 + the two added).
+	if !hasDetail(gatewayErr.Details, "parameter_mappings[4].credential_ref_id", "no longer valid") ||
+		!hasDetail(gatewayErr.Details, "parameter_mappings[5].credential_ref_id", "no longer valid") {
+		t.Fatalf("details = %+v, want both added placeholders rejected", gatewayErr.Details)
 	}
-	if !reflect.DeepEqual(got.Snapshot.CredentialRefIDs, []string{"cred_00", "cred_01"}) {
-		t.Fatalf("CredentialRefIDs = %v, want [cred_00 cred_01]", got.Snapshot.CredentialRefIDs)
+	if len(h.backend.committed.published["d1"]) != 0 {
+		t.Fatal("P6 failure must not write a published version")
 	}
 }
 
@@ -1996,5 +2186,190 @@ func TestPublishPackageImportsAreNeutral(t *testing.T) {
 				t.Errorf("%s imports unexpected package %q", file, path)
 			}
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// v0.3 checklist: P5 header collision, P7 service credential, P9 risk bounds
+// and the tool.published audit event (publish-validation-v0.3.md §2/§3).
+// ---------------------------------------------------------------------------
+
+func TestPublishP5CredentialHeaderCollisionRejected(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cred   domain.Credential
+		header string
+	}{
+		{"api_key_header", domain.Credential{ID: "cred-1", Type: domain.CredTypeAPIKey, HeaderName: "X-Api-Key", Status: domain.CredentialStatusActive, ActiveVersion: 1}, "X-Api-Key"},
+		{"api_key_header_case_insensitive", domain.Credential{ID: "cred-1", Type: domain.CredTypeAPIKey, HeaderName: "X-Api-Key", Status: domain.CredentialStatusActive, ActiveVersion: 1}, "x-api-key"},
+		{"bearer_authorization", domain.Credential{ID: "cred-1", Type: domain.CredTypeBearer, Status: domain.CredentialStatusActive, ActiveVersion: 1}, "Authorization"},
+		{"basic_authorization", domain.Credential{ID: "cred-1", Type: domain.CredTypeBasic, Status: domain.CredentialStatusActive, ActiveVersion: 1}, "authorization"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness()
+			h.seedFixture()
+			h.seedCredential(tc.cred)
+			credID := tc.cred.ID
+			h.seedService(domain.ApiService{ID: "svc-1", Name: "pets", Status: domain.ServiceStatusActive, ActiveCredentialID: &credID})
+			ms := baseMappings()
+			ms[2].TargetField = tc.header
+			h.seedParams("d1", ms)
+
+			_, err := h.uc.Publish(context.Background(), "d1")
+			gatewayErr := requireGatewayError(t, err, domain.CategoryValidation, domain.CodePublishValidationFailed)
+			if !hasDetail(gatewayErr.Details, "parameter_mappings[2].target_field", "service credential") {
+				t.Fatalf("details = %+v, want P5 collision detail", gatewayErr.Details)
+			}
+			if len(h.backend.committed.published["d1"]) != 0 {
+				t.Fatal("P5 failure must not write")
+			}
+		})
+	}
+}
+
+func TestPublishP5NoCredentialMeansNoCollisionCheck(t *testing.T) {
+	h := newHarness()
+	h.seedFixture()
+	// No active credential on the service: same header maps freely.
+	if _, err := h.uc.Publish(context.Background(), "d1"); err != nil {
+		t.Fatalf("Publish() error = %v", err)
+	}
+}
+
+func TestPublishP7ServiceCredentialStates(t *testing.T) {
+	cases := []struct {
+		name       string
+		credential *domain.Credential
+		wantSubstr string
+	}{
+		{"missing", nil, "does not exist"},
+		{"disabled", &domain.Credential{ID: "cred-1", Type: domain.CredTypeAPIKey, HeaderName: "X-Api-Key", Status: domain.CredentialStatusDisabled, ActiveVersion: 1}, "disabled or has no active version"},
+		{"no_active_version", &domain.Credential{ID: "cred-1", Type: domain.CredTypeAPIKey, HeaderName: "X-Api-Key", Status: domain.CredentialStatusActive, ActiveVersion: 0}, "disabled or has no active version"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness()
+			h.seedFixture()
+			if tc.credential != nil {
+				h.seedCredential(*tc.credential)
+			}
+			credID := "cred-1"
+			h.seedService(domain.ApiService{ID: "svc-1", Name: "pets", Status: domain.ServiceStatusActive, ActiveCredentialID: &credID})
+
+			_, err := h.uc.Publish(context.Background(), "d1")
+			gatewayErr := requireGatewayError(t, err, domain.CategoryValidation, domain.CodePublishValidationFailed)
+			if !hasDetail(gatewayErr.Details, "service.active_credential_id", tc.wantSubstr) {
+				t.Fatalf("details = %+v, want %q", gatewayErr.Details, tc.wantSubstr)
+			}
+		})
+	}
+
+	t.Run("active_credential_passes", func(t *testing.T) {
+		h := newHarness()
+		h.seedFixture()
+		h.seedCredential(domain.Credential{ID: "cred-1", Type: domain.CredTypeAPIKey, HeaderName: "X-Api-Key", Status: domain.CredentialStatusActive, ActiveVersion: 1})
+		credID := "cred-1"
+		h.seedService(domain.ApiService{ID: "svc-1", Name: "pets", Status: domain.ServiceStatusActive, ActiveCredentialID: &credID})
+		if _, err := h.uc.Publish(context.Background(), "d1"); err != nil {
+			t.Fatalf("Publish() error = %v", err)
+		}
+	})
+
+	t.Run("no_credential_configured_passes", func(t *testing.T) {
+		// V3A2-09: a service without an active credential is not an error.
+		h := newHarness()
+		h.seedFixture()
+		if _, err := h.uc.Publish(context.Background(), "d1"); err != nil {
+			t.Fatalf("Publish() error = %v", err)
+		}
+	})
+}
+
+type recordingAudit struct {
+	events  []*domain.AuditEvent
+	failErr error
+}
+
+func (a *recordingAudit) WriteCritical(_ context.Context, e *domain.AuditEvent) error {
+	if a.failErr != nil {
+		return a.failErr
+	}
+	a.events = append(a.events, e)
+	return nil
+}
+
+func (a *recordingAudit) WritePassive(_ context.Context, e *domain.AuditEvent) error {
+	a.events = append(a.events, e)
+	return nil
+}
+
+func TestPublishAuditToolPublishedWrittenInTransaction(t *testing.T) {
+	h := newHarness()
+	audit := &recordingAudit{}
+	h.uc.audit = audit
+	h.seedFixture()
+
+	got, err := h.uc.Publish(context.Background(), "d1")
+	if err != nil {
+		t.Fatalf("Publish() error = %v", err)
+	}
+	if len(audit.events) != 1 {
+		t.Fatalf("audit events = %d, want 1", len(audit.events))
+	}
+	ev := audit.events[0]
+	if ev.Action != "tool.published" || ev.ResourceType != domain.AuditResourceTool || ev.ResourceID != "d1" {
+		t.Fatalf("event = %+v", ev)
+	}
+	if ev.Outcome != domain.AuditOutcomeSuccess || ev.ActorType != domain.AuditActorSystem {
+		t.Fatalf("event actor/outcome = %+v", ev)
+	}
+	if ev.Details["tool_version"] != got.Version || ev.Details["tool_id"] != "d1" {
+		t.Fatalf("details = %+v", ev.Details)
+	}
+	if ev.PolicyVersion == nil || *ev.PolicyVersion != 1 {
+		t.Fatalf("policy_version = %v, want 1", ev.PolicyVersion)
+	}
+	if h.uow.commitCalls != 1 {
+		t.Fatalf("commit calls = %d, want 1 (audit written inside tx)", h.uow.commitCalls)
+	}
+}
+
+func TestPublishAuditFailureRollsBackPublish(t *testing.T) {
+	h := newHarness()
+	audit := &recordingAudit{failErr: errors.New("audit store down")}
+	h.uc.audit = audit
+	h.seedFixture()
+
+	_, err := h.uc.Publish(context.Background(), "d1")
+	if err == nil {
+		t.Fatal("audit failure must fail the publish (fail-closed)")
+	}
+	if h.uow.commitCalls != 0 {
+		t.Fatalf("commit calls = %d, want 0", h.uow.commitCalls)
+	}
+	if h.backend.committed.drafts["d1"].Status != domain.ToolStatusDraft {
+		t.Fatal("draft must stay Draft after audit failure rollback")
+	}
+	if len(h.backend.committed.published["d1"]) != 0 {
+		t.Fatalf("published versions committed despite audit failure: %+v", h.backend.committed.published["d1"])
+	}
+}
+
+func TestPublishP9HighCriticalPolicyConstraints(t *testing.T) {
+	h := newHarness()
+	h.seedFixture()
+	pol := basePolicy("d1")
+	pol.RiskLevel = domain.RiskHigh
+	pol.AllowAllAuthenticated = false
+	pol.AllowRoles = []string{"role:security-administrator"}
+	pol.ConfirmationRequired = true
+	h.seedPolicy(pol)
+
+	got, err := h.uc.Publish(context.Background(), "d1")
+	if err != nil {
+		t.Fatalf("Publish() error = %v", err)
+	}
+	if got.Snapshot.CredentialRefIDs != nil {
+		t.Fatalf("CredentialRefIDs = %v, want nil", got.Snapshot.CredentialRefIDs)
 	}
 }

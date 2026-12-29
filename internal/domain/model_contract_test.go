@@ -211,14 +211,15 @@ func TestStructContracts(t *testing.T) {
 			name: "ApiService",
 			typ:  reflect.TypeOf(ApiService{}),
 			fields: map[string]reflect.Type{
-				"ID":          stringType,
-				"Name":        stringType,
-				"Description": stringType,
-				"Tags":        reflect.TypeOf([]string{}),
-				"BaseURL":     stringType,
-				"Status":      serviceStatusType,
-				"CreatedAt":   timeType,
-				"UpdatedAt":   timeType,
+				"ID":                 stringType,
+				"Name":               stringType,
+				"Description":        stringType,
+				"Tags":               reflect.TypeOf([]string{}),
+				"BaseURL":            stringType,
+				"Status":             serviceStatusType,
+				"CreatedAt":          timeType,
+				"UpdatedAt":          timeType,
+				"ActiveCredentialID": reflect.TypeOf((*string)(nil)),
 			},
 		},
 		{
@@ -477,6 +478,36 @@ func TestTypeKinds(t *testing.T) {
 	}
 }
 
+// TestHistoricalCredentialRefPlaceholderSemantics pins CR-V03-0001 / ADR-0025:
+// ParameterMapping.CredentialRefID stays a format-only placeholder for
+// historical published snapshots. It is never resolved, never injected and
+// never turned into a credential lookup; v0.3 runtime injection uses
+// ApiService.ActiveCredentialID only.
+func TestHistoricalCredentialRefPlaceholderSemantics(t *testing.T) {
+	var placeholder *string
+	ref := "legacy_key"
+	placeholder = &ref
+	m := ParameterMapping{Name: "k", Location: LocationPath, TargetField: "id", CredentialRefID: placeholder}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("historical placeholder must remain valid: %v", err)
+	}
+	// The placeholder format is unchanged.
+	if !ValidCredentialRefID(ref) {
+		t.Fatal("historical credential_ref_id format must stay valid")
+	}
+	// It carries no value: the domain type is a pointer to a format string, and
+	// historical snapshots keep their bytes.
+	snap := ToolSnapshot{CredentialRefIDs: []string{ref}}
+	if len(snap.CredentialRefIDs) != 1 || snap.CredentialRefIDs[0] != ref {
+		t.Fatal("historical snapshot credential_ref_id bytes must be preserved")
+	}
+	// Runtime injection comes from ApiService.ActiveCredentialID, not this field.
+	svc := ApiService{ID: "svc"}
+	if svc.ActiveCredentialID != nil {
+		t.Fatal("active_credential_id defaults to nil")
+	}
+}
+
 func TestParameterInValues(t *testing.T) {
 	cases := []struct {
 		got  ParameterIn
@@ -709,6 +740,18 @@ func TestErrorCodeConstants(t *testing.T) {
 		{CodeOutputMappingFailed, "OUTPUT_MAPPING_FAILED"},
 		{CodeDatabaseUnavailable, "DATABASE_UNAVAILABLE"},
 		{CodeNotFound, "NOT_FOUND"},
+		// v0.3 (contracts-index-v0.3.md §2).
+		{CodeAuthRequired, "AUTH_REQUIRED"},
+		{CodeAuthInvalidCredential, "AUTH_INVALID_CREDENTIAL"},
+		{CodeAuthAmbiguousCredential, "AUTH_AMBIGUOUS_CREDENTIAL"},
+		{CodePasswordChangeRequired, "PASSWORD_CHANGE_REQUIRED"},
+		{CodeForbidden, "FORBIDDEN"},
+		{CodeCSRFInvalid, "CSRF_INVALID"},
+		{CodeLastAdminProtected, "LAST_ADMIN_PROTECTED"},
+		{CodeSelfEscalationDenied, "SELF_ESCALATION_DENIED"},
+		{CodePolicyInvalid, "POLICY_INVALID"},
+		{CodeRateLimitExceeded, "RATE_LIMIT_EXCEEDED"},
+		{CodeCredentialUnavailable, "CREDENTIAL_UNAVAILABLE"},
 	}
 	values := make([]string, 0, len(cases))
 	for _, tc := range cases {
@@ -780,6 +823,17 @@ func TestErrorCodeEnumIsComplete(t *testing.T) {
 		"CodeOutputMappingFailed",
 		"CodeDatabaseUnavailable",
 		"CodeNotFound",
+		"CodeAuthRequired",
+		"CodeAuthInvalidCredential",
+		"CodeAuthAmbiguousCredential",
+		"CodePasswordChangeRequired",
+		"CodeForbidden",
+		"CodeCSRFInvalid",
+		"CodeLastAdminProtected",
+		"CodeSelfEscalationDenied",
+		"CodePolicyInvalid",
+		"CodeRateLimitExceeded",
+		"CodeCredentialUnavailable",
 	}
 	assertSetEqual(t, "error code constants", consts, want)
 }

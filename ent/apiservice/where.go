@@ -95,6 +95,11 @@ func UpdatedAt(v time.Time) predicate.ApiService {
 	return predicate.ApiService(sql.FieldEQ(FieldUpdatedAt, v))
 }
 
+// ActiveCredentialID applies equality check predicate on the "active_credential_id" field. It's identical to ActiveCredentialIDEQ.
+func ActiveCredentialID(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldEQ(FieldActiveCredentialID, v))
+}
+
 // NameEQ applies the EQ predicate on the "name" field.
 func NameEQ(v string) predicate.ApiService {
 	return predicate.ApiService(sql.FieldEQ(FieldName, v))
@@ -443,6 +448,81 @@ func UpdatedAtLT(v time.Time) predicate.ApiService {
 // UpdatedAtLTE applies the LTE predicate on the "updated_at" field.
 func UpdatedAtLTE(v time.Time) predicate.ApiService {
 	return predicate.ApiService(sql.FieldLTE(FieldUpdatedAt, v))
+}
+
+// ActiveCredentialIDEQ applies the EQ predicate on the "active_credential_id" field.
+func ActiveCredentialIDEQ(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldEQ(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDNEQ applies the NEQ predicate on the "active_credential_id" field.
+func ActiveCredentialIDNEQ(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldNEQ(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDIn applies the In predicate on the "active_credential_id" field.
+func ActiveCredentialIDIn(vs ...string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldIn(FieldActiveCredentialID, vs...))
+}
+
+// ActiveCredentialIDNotIn applies the NotIn predicate on the "active_credential_id" field.
+func ActiveCredentialIDNotIn(vs ...string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldNotIn(FieldActiveCredentialID, vs...))
+}
+
+// ActiveCredentialIDGT applies the GT predicate on the "active_credential_id" field.
+func ActiveCredentialIDGT(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldGT(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDGTE applies the GTE predicate on the "active_credential_id" field.
+func ActiveCredentialIDGTE(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldGTE(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDLT applies the LT predicate on the "active_credential_id" field.
+func ActiveCredentialIDLT(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldLT(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDLTE applies the LTE predicate on the "active_credential_id" field.
+func ActiveCredentialIDLTE(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldLTE(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDContains applies the Contains predicate on the "active_credential_id" field.
+func ActiveCredentialIDContains(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldContains(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDHasPrefix applies the HasPrefix predicate on the "active_credential_id" field.
+func ActiveCredentialIDHasPrefix(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldHasPrefix(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDHasSuffix applies the HasSuffix predicate on the "active_credential_id" field.
+func ActiveCredentialIDHasSuffix(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldHasSuffix(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDIsNil applies the IsNil predicate on the "active_credential_id" field.
+func ActiveCredentialIDIsNil() predicate.ApiService {
+	return predicate.ApiService(sql.FieldIsNull(FieldActiveCredentialID))
+}
+
+// ActiveCredentialIDNotNil applies the NotNil predicate on the "active_credential_id" field.
+func ActiveCredentialIDNotNil() predicate.ApiService {
+	return predicate.ApiService(sql.FieldNotNull(FieldActiveCredentialID))
+}
+
+// ActiveCredentialIDEqualFold applies the EqualFold predicate on the "active_credential_id" field.
+func ActiveCredentialIDEqualFold(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldEqualFold(FieldActiveCredentialID, v))
+}
+
+// ActiveCredentialIDContainsFold applies the ContainsFold predicate on the "active_credential_id" field.
+func ActiveCredentialIDContainsFold(v string) predicate.ApiService {
+	return predicate.ApiService(sql.FieldContainsFold(FieldActiveCredentialID, v))
 }
 
 // HasSpecVersions applies the HasEdge predicate on the "spec_versions" edge.

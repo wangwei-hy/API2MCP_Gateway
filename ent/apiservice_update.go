@@ -110,6 +110,26 @@ func (_u *ApiServiceUpdate) SetUpdatedAt(v time.Time) *ApiServiceUpdate {
 	return _u
 }
 
+// SetActiveCredentialID sets the "active_credential_id" field.
+func (_u *ApiServiceUpdate) SetActiveCredentialID(v string) *ApiServiceUpdate {
+	_u.mutation.SetActiveCredentialID(v)
+	return _u
+}
+
+// SetNillableActiveCredentialID sets the "active_credential_id" field if the given value is not nil.
+func (_u *ApiServiceUpdate) SetNillableActiveCredentialID(v *string) *ApiServiceUpdate {
+	if v != nil {
+		_u.SetActiveCredentialID(*v)
+	}
+	return _u
+}
+
+// ClearActiveCredentialID clears the value of the "active_credential_id" field.
+func (_u *ApiServiceUpdate) ClearActiveCredentialID() *ApiServiceUpdate {
+	_u.mutation.ClearActiveCredentialID()
+	return _u
+}
+
 // AddSpecVersionIDs adds the "spec_versions" edge to the SpecVersion entity by IDs.
 func (_u *ApiServiceUpdate) AddSpecVersionIDs(ids ...string) *ApiServiceUpdate {
 	_u.mutation.AddSpecVersionIDs(ids...)
@@ -244,6 +264,12 @@ func (_u *ApiServiceUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(apiservice.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ActiveCredentialID(); ok {
+		_spec.SetField(apiservice.FieldActiveCredentialID, field.TypeString, value)
+	}
+	if _u.mutation.ActiveCredentialIDCleared() {
+		_spec.ClearField(apiservice.FieldActiveCredentialID, field.TypeString)
 	}
 	if _u.mutation.SpecVersionsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -387,6 +413,26 @@ func (_u *ApiServiceUpdateOne) SetNillableStatus(v *string) *ApiServiceUpdateOne
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *ApiServiceUpdateOne) SetUpdatedAt(v time.Time) *ApiServiceUpdateOne {
 	_u.mutation.SetUpdatedAt(v)
+	return _u
+}
+
+// SetActiveCredentialID sets the "active_credential_id" field.
+func (_u *ApiServiceUpdateOne) SetActiveCredentialID(v string) *ApiServiceUpdateOne {
+	_u.mutation.SetActiveCredentialID(v)
+	return _u
+}
+
+// SetNillableActiveCredentialID sets the "active_credential_id" field if the given value is not nil.
+func (_u *ApiServiceUpdateOne) SetNillableActiveCredentialID(v *string) *ApiServiceUpdateOne {
+	if v != nil {
+		_u.SetActiveCredentialID(*v)
+	}
+	return _u
+}
+
+// ClearActiveCredentialID clears the value of the "active_credential_id" field.
+func (_u *ApiServiceUpdateOne) ClearActiveCredentialID() *ApiServiceUpdateOne {
+	_u.mutation.ClearActiveCredentialID()
 	return _u
 }
 
@@ -554,6 +600,12 @@ func (_u *ApiServiceUpdateOne) sqlSave(ctx context.Context) (_node *ApiService, 
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(apiservice.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ActiveCredentialID(); ok {
+		_spec.SetField(apiservice.FieldActiveCredentialID, field.TypeString, value)
+	}
+	if _u.mutation.ActiveCredentialIDCleared() {
+		_spec.ClearField(apiservice.FieldActiveCredentialID, field.TypeString)
 	}
 	if _u.mutation.SpecVersionsCleared() {
 		edge := &sqlgraph.EdgeSpec{

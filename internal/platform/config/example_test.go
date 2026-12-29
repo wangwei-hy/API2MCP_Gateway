@@ -103,6 +103,24 @@ func TestEnvExampleListsAllKeys(t *testing.T) {
 	for _, binding := range envBindings() {
 		known[binding.name] = true
 	}
+	// v0.3 keys added by T-V03-07 (config-logging-v0.3.md §1.1). They are
+	// documented in .env.example as placeholders and validated by
+	// config.LoadV03 rather than the v0.2 envBindings table.
+	for _, name := range []string{
+		EnvCredentialMasterKey, EnvBootstrapAdminUsername, EnvBootstrapAdminPassword,
+		EnvAdminJWTIssuer, EnvAdminJWTAudience, EnvAdminJWTAlgorithms,
+		EnvAdminJWTSigningKID, EnvAdminJWTKeysJSON,
+		EnvClientJWTIssuer, EnvClientJWTAudience, EnvClientJWTAlgorithms, EnvClientJWTKeysJSON,
+		EnvJWTLeewaySeconds, EnvAdminJWTTTLSeconds, EnvSessionAbsoluteSeconds, EnvSessionIdleSeconds,
+		EnvArgon2MemoryKiB, EnvArgon2Iterations, EnvArgon2Parallelism,
+		EnvDefaultRateLimitPerMinute, EnvRateLimitWindowSeconds,
+		EnvCSRFCookieName, EnvCSRFHeaderName, EnvSessionCookieName,
+		EnvLoginAccountFailThreshold, EnvLoginAccountWindowSeconds, EnvLoginAccountLockSeconds,
+		EnvLoginIPFailThreshold, EnvLoginIPWindowSeconds, EnvLoginIPBackoffSeconds,
+		EnvAPIKeyFailThreshold, EnvAPIKeyFailWindowSeconds, EnvAPIKeyFailBackoffSeconds,
+	} {
+		known[name] = true
+	}
 	for name := range values {
 		if !known[name] {
 			t.Fatalf(".env.example contains unknown key %q", name)

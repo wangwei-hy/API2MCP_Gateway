@@ -1,18 +1,18 @@
-# API2MCP Gateway v0.2 — Docker Compose 部署（REQ-0211，ADR-0018）。
+﻿# API2MCP Gateway v0.3 — Docker Compose 部署（REQ-0211；v0.3 增量 ADR-0028）。
 #
 # 用法（详见 README「Docker Compose 部署」一节）：
-#   1. cp .env.example .env 并填写 POSTGRES_* 等必需项（无默认值，不生成默认密码）
+#   1. cp .env.example .env 并填写 POSTGRES_* 与 v0.3 必填材料（无默认值，不生成默认密码/密钥）
 #   2. docker compose up -d          # Gateway 等待 PostgreSQL healthy 后启动
-#   3. 浏览器访问 http://127.0.0.1:8080/（管理后台），/healthz 为健康探针
+#   3. 浏览器访问 http://127.0.0.1:8080/login（管理后台），/healthz 为健康探针
 #   4. docker compose down           # 停止并移除容器；**命名卷 pgdata 保留，数据不丢**
 #      docker compose down -v        # **删除卷：全部管理数据（服务/Tool/Server）丢失，慎用**
 #
-# 安全边界（V2R-09/ADR-0017）：
-#   - 端口默认仅绑定本机回环 127.0.0.1:8080。v0.2 无认证，不得暴露到不可信网络；
+# 安全边界（v0.3：ADR-0028；取代 V2R-09/ADR-0017 的无认证假设）：
+#   - 端口默认仅绑定本机回环 127.0.0.1:8080。v0.3 已启用认证但未配置 TLS，不得暴露到不可信网络；
 #     如必须改绑 0.0.0.0，属显式变更，Gateway 启动日志会输出固定警示
-#     「v0.2 无认证，不得暴露不可信网络」（warning=NON_LOOPBACK_NO_AUTH）。
-#   - Compose 文件不含明文密码；数据库凭据经 ${...} 从 .env 注入。
-#   - v0.2 不读取、不校验任何「主密钥」变量；缺少它不影响启动（V2R-06）。
+#     「v0.3 已启用认证；未配置 TLS，不得暴露不可信网络」（warning=NON_LOOPBACK_AUTH_NO_TLS）。
+#   - Compose 文件不含明文凭据；数据库凭据与主密钥/JWT 材料经 ${...} 从 .env 注入。
+#   - v0.3 要求 API2MCP_CREDENTIAL_MASTER_KEY 等必填材料；缺失/非法即启动失败（fail-closed）。
 
 services:
   postgres:
@@ -21,7 +21,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      # 无主密钥变量：v0.2 不读取/不校验任何「主密钥」（V2R-06）。
+      # 数据库仅由 Compose 网络内 Gateway 访问；主密钥与 JWT 材料只注入 gateway。
     volumes:
       # PostgreSQL 18+ 镜像要求数据挂载在 /var/lib/postgresql（大版本子目录布局，
       # 便于 pg_upgrade）；不要挂载到 .../data。
@@ -42,7 +42,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: api2mcp/gateway:v0.2
+    image: api2mcp/gateway:v0.3
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,7 +55,7 @@ services:
       # 必需项：启动期导入的本地 Spec。镜像内已内置示例 petstore；用自有文档时
       # 通过卷挂载覆盖，例如 ./specs:/spec:ro 并改此变量。
       API2MCP_SPEC_FILE_PATH: ${API2MCP_SPEC_FILE_PATH:-/spec/petstore.json}
-      # v0.2 固定路径分配（config-v0.2.md §4/§7 保留路径）。
+      # 保留路径分配（config-v0.2.md §4/§7；v0.3 继承）。
       API2MCP_LISTEN_ADDRESS: ${API2MCP_LISTEN_ADDRESS:-0.0.0.0:8080}
       API2MCP_LOG_LEVEL: ${API2MCP_LOG_LEVEL:-info}
       API2MCP_HEALTH_ENDPOINT: /healthz
@@ -76,9 +76,26 @@ services:
       API2MCP_SCHEMA_MAX_NODES: "10000"
       API2MCP_UPSTREAM_MAX_RESPONSE_BYTES: "10485760"
       API2MCP_REDIRECT_POLICY: deny
+      # ---------------------------------------------------------------------
+      # v0.3 required material (config-logging-v0.3.md §1, ADR-0028).
+      # Every value is injected from .env; missing/invalid material fails
+      # startup. There are no defaults and no secrets in this file.
+      # ---------------------------------------------------------------------
+      API2MCP_CREDENTIAL_MASTER_KEY: ${API2MCP_CREDENTIAL_MASTER_KEY:?set API2MCP_CREDENTIAL_MASTER_KEY in .env}
+      API2MCP_BOOTSTRAP_ADMIN_USERNAME: ${API2MCP_BOOTSTRAP_ADMIN_USERNAME:-}
+      API2MCP_BOOTSTRAP_ADMIN_PASSWORD: ${API2MCP_BOOTSTRAP_ADMIN_PASSWORD:-}
+      API2MCP_ADMIN_JWT_ISSUER: ${API2MCP_ADMIN_JWT_ISSUER:-api2mcp-admin}
+      API2MCP_ADMIN_JWT_AUDIENCE: ${API2MCP_ADMIN_JWT_AUDIENCE:-api2mcp-admin-api}
+      API2MCP_ADMIN_JWT_ALLOWED_ALGORITHMS: ${API2MCP_ADMIN_JWT_ALLOWED_ALGORITHMS:-HS256}
+      API2MCP_ADMIN_JWT_SIGNING_KID: ${API2MCP_ADMIN_JWT_SIGNING_KID:?set API2MCP_ADMIN_JWT_SIGNING_KID in .env}
+      API2MCP_ADMIN_JWT_KEYS_JSON: ${API2MCP_ADMIN_JWT_KEYS_JSON:?set API2MCP_ADMIN_JWT_KEYS_JSON in .env}
+      API2MCP_CLIENT_JWT_ISSUER: ${API2MCP_CLIENT_JWT_ISSUER:-api2mcp-client}
+      API2MCP_CLIENT_JWT_AUDIENCE: ${API2MCP_CLIENT_JWT_AUDIENCE:-api2mcp-mcp}
+      API2MCP_CLIENT_JWT_ALLOWED_ALGORITHMS: ${API2MCP_CLIENT_JWT_ALLOWED_ALGORITHMS:-RS256}
+      API2MCP_CLIENT_JWT_KEYS_JSON: ${API2MCP_CLIENT_JWT_KEYS_JSON:?set API2MCP_CLIENT_JWT_KEYS_JSON in .env}
     ports:
       # 默认仅绑定本机回环（FR-0211-4/AC-0211-4）。暴露 0.0.0.0 需显式修改并
-      # 接受启动日志的固定警示；v0.2 无认证，不得暴露到不可信网络。
+      # 接受启动日志的固定警示；v0.3 未配置 TLS，不得暴露到不可信网络。
       - "127.0.0.1:8080:8080"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]

@@ -32,6 +32,8 @@ type ApiService struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	// ActiveCredentialID holds the value of the "active_credential_id" field.
+	ActiveCredentialID *string `json:"active_credential_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ApiServiceQuery when eager-loading is set.
 	Edges        ApiServiceEdges `json:"edges"`
@@ -63,7 +65,7 @@ func (*ApiService) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case apiservice.FieldTags:
 			values[i] = new([]byte)
-		case apiservice.FieldID, apiservice.FieldName, apiservice.FieldDescription, apiservice.FieldBaseURL, apiservice.FieldStatus:
+		case apiservice.FieldID, apiservice.FieldName, apiservice.FieldDescription, apiservice.FieldBaseURL, apiservice.FieldStatus, apiservice.FieldActiveCredentialID:
 			values[i] = new(sql.NullString)
 		case apiservice.FieldCreatedAt, apiservice.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -132,6 +134,13 @@ func (_m *ApiService) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.UpdatedAt = value.Time
 			}
+		case apiservice.FieldActiveCredentialID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field active_credential_id", values[i])
+			} else if value.Valid {
+				_m.ActiveCredentialID = new(string)
+				*_m.ActiveCredentialID = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -193,6 +202,11 @@ func (_m *ApiService) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("updated_at=")
 	builder.WriteString(_m.UpdatedAt.Format(time.ANSIC))
+	builder.WriteString(", ")
+	if v := _m.ActiveCredentialID; v != nil {
+		builder.WriteString("active_credential_id=")
+		builder.WriteString(*v)
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

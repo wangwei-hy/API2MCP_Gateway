@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #f6f7f9;
   --fg: #1f2328;
   --muted: #6b7280;
@@ -84,3 +84,10 @@ input, select, textarea {
   border-radius: 4px;
 }
 pre { background: #f3f4f6; padding: 8px; border-radius: 4px; overflow: auto; }
+
+.footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}

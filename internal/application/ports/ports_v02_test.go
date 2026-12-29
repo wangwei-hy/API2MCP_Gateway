@@ -285,6 +285,7 @@ func assertNeutralPackage(t *testing.T, owner, pkg string) {
 	}
 	switch {
 	case pkg == "context",
+		pkg == "time",
 		pkg == "github.com/api2mcp/gateway/internal/domain",
 		pkg == "github.com/api2mcp/gateway/internal/application/ports":
 	default:
@@ -301,7 +302,9 @@ func TestPortsPackageImportsAreNeutral(t *testing.T) {
 	for _, imp := range file.Imports {
 		path := strings.Trim(imp.Path.Value, `"`)
 		switch path {
-		case "context", "github.com/api2mcp/gateway/internal/domain":
+		// "time" is required by v0.3 ports.Clock, NetworkConfig and
+		// AuditQuery, all of which stay standard-library only (T-V03-04).
+		case "context", "time", "github.com/api2mcp/gateway/internal/domain":
 		default:
 			t.Errorf("ports.go imports disallowed package %q", path)
 		}

@@ -75,6 +75,12 @@ type ServerUseCase struct {
 	repos    ports.Repositories
 	executor ports.ToolExecutor
 	base     *UseCase
+	// credentials optionally resolves the active Service credential for
+	// runtime injection (T-V03-11). Nil keeps v0.2 behavior.
+	credentials CredentialResolver
+	// v03Runtime carries the shared v0.3 evaluation chain (T-V03-17). Nil
+	// keeps the v0.2 behavior for legacy assembly.
+	v03Runtime *V03Runtime
 }
 
 // NewServerUseCase builds the v0.2 runtime use case. The sink and correlation
@@ -283,10 +289,15 @@ func (u *ServerUseCase) Call(ctx context.Context, in ServerCallInput) (CallResul
 		u.emitValidationFailure(ctx, correlationID, in.Name, time.Now(), meta)
 		return CallResult{}, validation
 	}
+	cred, err := u.injectedCredential(ctx, service, correlationID)
+	if err != nil {
+		return CallResult{}, err
+	}
 	request, err := buildExecutionRequest(*tool, *op, in.Args, service.BaseURL)
 	if err != nil {
 		return CallResult{}, err
 	}
+	request.Credential = cred
 
 	started := time.Now()
 	u.base.emit(ctx, domain.ExecutionEvent{
@@ -440,10 +451,17 @@ func (u *ServerUseCase) CallDraft(ctx context.Context, in DraftCallInput) (CallR
 	if err != nil {
 		return CallResult{}, err
 	}
+	// The test workbench uses the same Service credential and injection path as
+	// production (DD-v0.3.md §3.5), so a missing credential fails identically.
+	cred, err := u.injectedCredential(ctx, service, correlationID)
+	if err != nil {
+		return CallResult{}, err
+	}
 	request, err := buildExecutionRequest(tool, *op, in.Args, service.BaseURL)
 	if err != nil {
 		return CallResult{}, err
 	}
+	request.Credential = cred
 
 	started := time.Now()
 	u.base.emit(ctx, domain.ExecutionEvent{

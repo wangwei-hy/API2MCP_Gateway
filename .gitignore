@@ -19,6 +19,7 @@ scripts/
 
 # ---- 本地环境与构建产物 ----
 .idea/
+.VSCodeCounter/
 .env
 .env.*
 !.env.example

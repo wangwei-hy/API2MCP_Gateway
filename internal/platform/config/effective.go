@@ -53,6 +53,26 @@ func (c *Config) nonLoopbackWarning() string {
 	return NonLoopbackWarningText
 }
 
+// NonLoopbackWarning returns the v0.3 fixed warning text for a non-loopback
+// listen address, or "" for a loopback address. The text replaces the v0.2
+// "no authentication" wording with "authentication but no TLS"
+// (config-logging-v0.3.md §1, ADR-0028).
+func (c *Config) NonLoopbackWarning() string {
+	if c == nil || isLoopbackAddress(c.ListenAddress) {
+		return ""
+	}
+	return NonLoopbackAuthNoTLSWarningText
+}
+
+// IsLoopbackListenAddress reports whether the configured listen address is a
+// loopback address (127.0.0.0/8 or ::1).
+func (c *Config) IsLoopbackListenAddress() bool {
+	if c == nil {
+		return false
+	}
+	return isLoopbackAddress(c.ListenAddress)
+}
+
 // isLoopbackAddress mirrors config-v0.1.md §4: only 127.0.0.0/8 and ::1 are
 // loopback. An empty host, 0.0.0.0, a hostname (resolved without DNS) or any
 // unparseable host is treated as non-loopback.

@@ -11,6 +11,8 @@
 //	/ui/services -> API Registry (client-side route -> index.html)
 //	/ui/tools    -> Tool Designer (client-side route -> index.html)
 //	/ui/servers  -> MCP Server (client-side route -> index.html)
+//	/ui/audit    -> Audit (read-only, client-side route -> index.html)
+//	/login       -> Login (anonymous static page -> index.html)
 //	/assets/*    -> embedded static assets (app.js, app.css)
 package web
 
@@ -94,10 +96,10 @@ func (h *Handler) isAppRoute(p string) bool {
 	if clean == "/" || clean == "/index.html" {
 		return true
 	}
-	if clean == h.uiBasePath {
+	if clean == h.uiBasePath || clean == "/login" {
 		return true
 	}
-	for _, area := range []string{"/services", "/tools", "/servers"} {
+	for _, area := range []string{"/services", "/tools", "/servers", "/audit"} {
 		if clean == h.uiBasePath+area {
 			return true
 		}

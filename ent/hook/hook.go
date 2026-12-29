@@ -9,6 +9,30 @@ import (
 	"github.com/api2mcp/gateway/ent"
 )
 
+// The AdminSessionFunc type is an adapter to allow the use of ordinary
+// function as AdminSession mutator.
+type AdminSessionFunc func(context.Context, *ent.AdminSessionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AdminSessionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AdminSessionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AdminSessionMutation", m)
+}
+
+// The AdminUserFunc type is an adapter to allow the use of ordinary
+// function as AdminUser mutator.
+type AdminUserFunc func(context.Context, *ent.AdminUserMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AdminUserFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AdminUserMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AdminUserMutation", m)
+}
+
 // The ApiServiceFunc type is an adapter to allow the use of ordinary
 // function as ApiService mutator.
 type ApiServiceFunc func(context.Context, *ent.ApiServiceMutation) (ent.Value, error)
@@ -19,6 +43,90 @@ func (f ApiServiceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ApiServiceMutation", m)
+}
+
+// The AuditEventFunc type is an adapter to allow the use of ordinary
+// function as AuditEvent mutator.
+type AuditEventFunc func(context.Context, *ent.AuditEventMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AuditEventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AuditEventMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AuditEventMutation", m)
+}
+
+// The ClientApiKeyFunc type is an adapter to allow the use of ordinary
+// function as ClientApiKey mutator.
+type ClientApiKeyFunc func(context.Context, *ent.ClientApiKeyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ClientApiKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ClientApiKeyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ClientApiKeyMutation", m)
+}
+
+// The ClientIdentityFunc type is an adapter to allow the use of ordinary
+// function as ClientIdentity mutator.
+type ClientIdentityFunc func(context.Context, *ent.ClientIdentityMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ClientIdentityFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ClientIdentityMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ClientIdentityMutation", m)
+}
+
+// The ClientJwtIdentityMappingFunc type is an adapter to allow the use of ordinary
+// function as ClientJwtIdentityMapping mutator.
+type ClientJwtIdentityMappingFunc func(context.Context, *ent.ClientJwtIdentityMappingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ClientJwtIdentityMappingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ClientJwtIdentityMappingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ClientJwtIdentityMappingMutation", m)
+}
+
+// The ClientRoleBindingFunc type is an adapter to allow the use of ordinary
+// function as ClientRoleBinding mutator.
+type ClientRoleBindingFunc func(context.Context, *ent.ClientRoleBindingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ClientRoleBindingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ClientRoleBindingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ClientRoleBindingMutation", m)
+}
+
+// The CredentialFunc type is an adapter to allow the use of ordinary
+// function as Credential mutator.
+type CredentialFunc func(context.Context, *ent.CredentialMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CredentialFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CredentialMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CredentialMutation", m)
+}
+
+// The CredentialVersionFunc type is an adapter to allow the use of ordinary
+// function as CredentialVersion mutator.
+type CredentialVersionFunc func(context.Context, *ent.CredentialVersionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CredentialVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CredentialVersionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CredentialVersionMutation", m)
 }
 
 // The McpServerFunc type is an adapter to allow the use of ordinary
@@ -69,6 +177,18 @@ func (f ParameterMappingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.V
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ParameterMappingMutation", m)
 }
 
+// The PermissionFunc type is an adapter to allow the use of ordinary
+// function as Permission mutator.
+type PermissionFunc func(context.Context, *ent.PermissionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PermissionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PermissionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PermissionMutation", m)
+}
+
 // The PublishedToolVersionFunc type is an adapter to allow the use of ordinary
 // function as PublishedToolVersion mutator.
 type PublishedToolVersionFunc func(context.Context, *ent.PublishedToolVersionMutation) (ent.Value, error)
@@ -79,6 +199,30 @@ func (f PublishedToolVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (e
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PublishedToolVersionMutation", m)
+}
+
+// The RoleFunc type is an adapter to allow the use of ordinary
+// function as Role mutator.
+type RoleFunc func(context.Context, *ent.RoleMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RoleFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.RoleMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.RoleMutation", m)
+}
+
+// The RoleBindingFunc type is an adapter to allow the use of ordinary
+// function as RoleBinding mutator.
+type RoleBindingFunc func(context.Context, *ent.RoleBindingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RoleBindingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.RoleBindingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.RoleBindingMutation", m)
 }
 
 // The ServerToolAssociationFunc type is an adapter to allow the use of ordinary
@@ -115,6 +259,18 @@ func (f ToolDraftFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, e
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ToolDraftMutation", m)
+}
+
+// The ToolPolicyFunc type is an adapter to allow the use of ordinary
+// function as ToolPolicy mutator.
+type ToolPolicyFunc func(context.Context, *ent.ToolPolicyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ToolPolicyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ToolPolicyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ToolPolicyMutation", m)
 }
 
 // Condition is a hook condition function.

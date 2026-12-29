@@ -1,18 +1,19 @@
-# API2MCP Gateway
+﻿# API2MCP Gateway
 
 API2MCP Gateway 将企业已有的 REST API 转换为**可设计、可治理、可持续维护的 MCP Tools**。它面向的不是一次性脚本，而是一条可追踪的转换链路：OpenAPI 文档导入、Operation 提取、输入 Schema 转换、不可变 ToolCatalog、MCP 运行时、上游 REST 执行与统一脱敏日志。
 
-本仓库当前交付 **v0.2 核心产品**：在 v0.1 原型链路之上增加了**管理后台（Web UI + 管理 JSON API）、PostgreSQL 持久化（Ent 幂等迁移）、Tool 草稿/参数与输出映射/测试台/发布停用、多 MCP Server 路径路由与 Docker Compose 一键部署**。默认只监听本机回环、没有认证，**不适用于生产环境或暴露到不可信网络**（这是 v0.2 的显式风险接受，ADR-0017）。v0.1 时代的内存原型行为仍保留为启动期兼容链路（`spec_file_path` 启动导入）。
+本仓库当前交付 **v0.3 安全治理版**（`v0.3-approved-1`）：在 v0.2 管理后台、持久化与多 Server 路由之上，增加了**管理员认证与 RBAC（24 权限键 / 5 预置角色）、MCP Client 认证（API Key / 静态 Client JWT）、服务级凭证加密（AES-256-GCM + 主密钥）、唯一 ToolPolicy（风险等级 / allow-deny / 确认 / 限流）、固定窗口限流、插入式审计（只插不改、23 键白名单）与管理 API/MCP 统一错误契约**。默认只监听本机回环；**v0.3 已启用认证但未配置 TLS，仍不适用于生产环境或暴露到不可信网络**（固定警示不受日志级别过滤，ADR-0028）。**本部署为单租户：租户隔离延后至 v0.8，v0.3 不实现**（AC-0305-1）。
 
 ## 1. 项目定位
 
 - **领域区分**：OpenAPI Operation 与 MCP Tool 不是同一个概念。Operation 描述上游 REST 能力；Tool 是经过设计、校验并发布给 MCP Client 的调用契约，**已发布 Tool Version 内容不可变**。
 - **产品目标**：让 Tool 的生成过程可设计、可审计、可治理；变更可追踪；管理状态经 PostgreSQL 持久化并在重启后保留。
-- **v0.2 范围**（REQ-0201～0211）：管理后台四页面（Dashboard / API Registry / Tool Designer / MCP Server）、API Service 与 Spec Version 管理、Operation 浏览、Tool 草稿设计、参数映射（四类位置 + 隐藏占位）、输出映射、测试台（与生产共用执行链路并带 `test` 标记）、发布/停用（不可变快照）、多 Server Endpoint 路由与 Client 连接说明（无凭据）、Compose 部署。
-- **v0.2 非目标**：认证/RBAC/凭证加密（v0.3）、OIDC/版本治理/审批（v0.5）、多租户/完整 SSRF（v0.8）。
+- **v0.2 范围**（REQ-0201～0211，历史）：管理后台、API Service 与 Spec Version 管理、Tool 草稿设计、参数/输出映射、测试台（`test=true`）、发布/停用（不可变快照）、多 Server Endpoint 路由、Compose 部署。
+- **v0.3 范围**（REQ-0301～0310）：管理员登录/首登改密/CSRF/双机制限速、用户与角色管理（内置角色只读）、Client 与 API Key 生命周期（明文仅一次性返回）、`(iss,sub)→client_id` JWT 身份映射、服务级 Credential（加密存储/轮换/启停/删除引用检查/绑定）、唯一 ToolPolicy 与 5 步求值（可见性 → 存在性 → deny → allow → 风险约束 → 限流）、高风险确认注解（`annotations.destructiveHint`，**仅告知提醒，不是访问控制**）、固定窗口限流（`(client_id, tool_id)` 与测试台键 `test:{admin_user_id}`）、审计查询（只读、过滤键白名单、查询自身写 `audit.read`）、只读审计 UI 页面、9 项合并发布校验清单、MCP 面 Client 认证与唯一错误契约（未授权与不存在字节级一致）。
+- **v0.3 非目标**：OIDC/JWKS URL/用户身份（v0.5）、完整限流与版本治理（v0.5）、多租户/完整 SSRF 矩阵/KMS 与主密钥轮换（v0.8）。
 - **v0.1 历史边界**（保留为兼容链路）：单进程、单启动 Spec、默认回环监听的本地原型；该链路的导入/转换/调用/脱敏行为在 v0.2 中继续作为回归基线。
 
-## 2. Docker Compose 部署（v0.2，REQ-0211）
+## 2. Docker Compose 部署（REQ-0211；v0.3 必填增量见 §9）
 
 ### 2.1 一键启动
 
@@ -54,8 +55,8 @@ curl http://127.0.0.1:8080/healthz   # {"status":"ok"}
 
 - **Compose 文件不含明文密码**：数据库凭据经 `${POSTGRES_*}` 从 `.env` 注入；`.env` 已被 `.gitignore` 忽略，绝不提交仓库。
 - **缺必需变量启动失败并明确提示**（如 `POSTGRES_PASSWORD` 未设置），不会生成默认密码。
-- **v0.2 不读取、不校验任何「主密钥」变量**：缺少它不影响启动（凭证加密属 v0.3）。
-- **端口边界**：宿主机端口映射默认仅绑定本机回环 `127.0.0.1:8080`。容器内网关监听 `0.0.0.0:8080`（由宿主机回环映射限制外部可达），因此启动日志会输出固定警示「v0.2 无认证，不得暴露不可信网络」（`warning=NON_LOOPBACK_NO_AUTH`，不受日志级别过滤）——这是容器部署的预期提示。若把宿主端口映射改绑 `0.0.0.0`，将把无认证的管理后台与 MCP 暴露到网络，必须显式评估风险。
+- **v0.2 历史行为**：v0.2 不读取「主密钥」变量。**v0.3 起 `API2MCP_CREDENTIAL_MASTER_KEY` 为必填**，缺失/非法启动失败（ADR-0028）。
+- **端口边界**：宿主机端口映射默认仅绑定本机回环 `127.0.0.1:8080`。容器内网关监听 `0.0.0.0:8080`（由宿主机回环映射限制外部可达），启动日志输出固定警示「v0.3 已启用认证；未配置 TLS，不得暴露不可信网络」（不受日志级别过滤）——这是容器部署的预期提示。v0.2 的旧警示文案（标识 `NON_LOOPBACK_NO_AUTH`）已被取代（ADR-0028）。若把宿主端口映射改绑 `0.0.0.0`，将把管理后台与 MCP 暴露到不可信网络（v0.3 无 TLS），必须显式评估风险。
 - **镜像**：多阶段构建（`golang:1.27-alpine` → `alpine:3.21`），CGO 关闭、非 root 用户运行；`.dockerignore` 确保凭据、环境文件与本地证据不进入构建上下文与镜像。
 - **自有 Spec**：镜像内置示例 petstore（`/spec/petstore.json`）。使用自有文档时挂载卷（如 `./specs:/spec:ro`）并设置 `API2MCP_SPEC_FILE_PATH`。
 
@@ -277,11 +278,11 @@ v0.2 共 **23 项配置**（v0.1 的 14 项 + v0.2 新增 9 项），完整示�
 | 22 | `admin_max_request_bytes` | `1048576`（1 MiB） | 否 | 管理 API 请求体上限（上传 Spec 走 `spec_max_bytes`） |
 | 23 | `migrate_on_start` | `true` | 否 | 启动时执行幂等迁移；失败即启动失败 |
 
-默认回环与无认证边界：
+默认回环与认证边界（v0.3）：
 
 - 默认 `listen_address = 127.0.0.1:8080`，只监听本机回环地址。
-- 若改为 `0.0.0.0:8080`、`[::]:8080` 或空主机 `:8080`，启动时**无论日志级别如何都会输出**警示：`v0.2 无认证，不得暴露不可信网络`（`warning=NON_LOOPBACK_NO_AUTH`）。
-- **不得**将 v0.2 暴露于公网、不可信网络或开放安全组的云主机。
+- 若改为 `0.0.0.0:8080`、`[::]:8080` 或空主机 `:8080`，启动时**无论日志级别如何都会输出**警示：`v0.3 已启用认证；未配置 TLS，不得暴露不可信网络`（`warning=NON_LOOPBACK_AUTH_NO_TLS`）。
+- v0.3 已启用认证但**未配置 TLS**；**不得**将网关暴露于公网、不可信网络或开放安全组的云主机。
 
 启动失败时，网关会以 `INVALID_CONFIG` 输出配置字段名与原因，按提示修正即可。
 
@@ -323,3 +324,22 @@ go build ./...
 go vet ./...
 go test ./... -count=1
 ```
+
+
+## 9. v0.3 快速开始（认证与治理）
+
+完整步骤、密钥生成与回滚边界见 `docs/plan/local-startup-v0.3.md`。要点：
+
+1. **必填注入**（缺失即启动失败，fail-closed）：`API2MCP_CREDENTIAL_MASTER_KEY`（base64 32 字节）、`API2MCP_BOOTSTRAP_ADMIN_USERNAME/_PASSWORD`（仅 DB 无管理员时读取）、`API2MCP_ADMIN_JWT_SIGNING_KID` + `API2MCP_ADMIN_JWT_KEYS_JSON`（HMAC 自签发+验签）、`API2MCP_CLIENT_JWT_KEYS_JSON`（RSA/ECDSA 公钥仅验签）。
+2. **管理面登录**：浏览器打开 `http://127.0.0.1:8080/login` → 引导管理员登录 → 首登强制改密（改密后全部会话与 JWT 立即失效，须重新登录）。API 方式：`POST /api/v1/auth/login` 返回会话 Cookie + `api2mcp_csrf` Cookie + 响应体 `admin_jwt`；状态变更请求必须携带 `X-CSRF-Token`。
+3. **MCP 面调用**：Client 必须携带 `X-API-Key: v03key_…` 或 `Authorization: Bearer <client JWT>`；未认证 401 + `WWW-Authenticate`，零 Tool 元数据；双凭证 400。未授权与不存在的 Tool 返回**完全一致**的 `404 UNKNOWN_TOOL`（不泄露存在性）。
+4. **风险策略**：每个 Tool 一条唯一策略（`GET/PUT /api/v1/tools/{id}/policy`）；v0.2 迁移 Tool 的默认策略为 `source=migration` 且允许全部已认证 Client（风险接受 `U3-ARCH-01`），启动日志输出固定警示直到管理员复核为 `source=admin`。
+5. **审计**：`GET /api/v1/audit`（`audit.read` 权限）或 UI 的 Audit 页面；只插不改，查询自身写 `audit.read` 事件；测试台调用带 `test=true` 可独立过滤。
+6. **限流**：固定窗口（默认 120 次/分钟、60 秒窗口），键 `(client_id, tool_id)`；测试台键 `test:{admin_user_id}` 独立。超限 `429` + `Retry-After`；**单实例进程内计数，多实例部署计数不共享**。
+
+### 9.1 部署边界声明（AC-0305-1 / FR-0308-6）
+
+- **单租户**：本版本为单租户部署，租户隔离延后至 v0.8；文档与 UI 均明确租户隔离尚未实现。
+- **确认提示不是访问控制**：高风险 Tool 在 `tools/list` 中带 `annotations.destructiveHint=true` 与固定提示文案；该提示仅告知客户端谨慎确认，网关不读取、不信任任何客户端确认状态——授权、限流与审计始终生效。
+- **UI 不是安全边界**：管理后台仅为操作入口，所有认证、授权、校验与审计由服务端强制；API 直调不可绕过。
+- **非 TLS 边界**：v0.3 已启用认证但未配置 TLS；仅限受控回环/受信网络部署。

@@ -424,6 +424,17 @@ func (a *API) handleTestTool(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
+	// v0.3 gate: step 0 draft visibility, fail-closed draft policy view and
+	// the isolated test:{admin_user_id} rate limit (T-V03-17). Infrastructure
+	// errors surface as contract errors; the shared Test path still reports
+	// structured results for validation/upstream failures.
+	if a.v03Mode() && a.deps.Testbench != nil {
+		cred := requestCredentialsFrom(r)
+		if err := a.deps.Testbench(r.Context(), r.PathValue("id"), adminUserID(r), cred.SourceIP, cred.CorrelationID); err != nil {
+			writeV03Error(w, err)
+			return
+		}
+	}
 	result, err := a.deps.Workbench.Test(RequestContext(r), testworkbench.TestRunInput{
 		DraftID: r.PathValue("id"),
 		RunID:   req.RunID,
@@ -474,23 +485,35 @@ func (a *API) handlePublishTool(w http.ResponseWriter, r *http.Request) {
 	if !a.requirePublish(w) {
 		return
 	}
-	version, err := a.deps.Publish.Publish(RequestContext(r), r.PathValue("id"))
+	toolID := r.PathValue("id")
+	if !a.requireToolHighRiskRole(w, r, toolID) {
+		return
+	}
+	version, err := a.deps.Publish.Publish(RequestContext(r), toolID)
 	if err != nil {
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, publishResponse(version))
+	resp := publishResponse(version)
+	if a.v03Mode() {
+		resp["status"] = domain.ToolStatusPublished
+		resp["policy_version"] = a.currentPolicyVersion(r, toolID)
+	}
+	WriteJSON(w, http.StatusOK, resp)
 }
 
 func (a *API) handleDisableTool(w http.ResponseWriter, r *http.Request) {
 	if !a.requirePublish(w) {
 		return
 	}
+	if !a.requireToolHighRiskRole(w, r, r.PathValue("id")) {
+		return
+	}
 	if err := a.deps.Publish.Disable(RequestContext(r), r.PathValue("id")); err != nil {
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"tool_status": "Disabled"})
+	WriteJSON(w, http.StatusOK, map[string]any{"tool_status": "Disabled", "status": "Disabled"})
 }
 
 // publishResponse is the POST /tools/{id}/publish response (dto-v0.2.md §4.3):

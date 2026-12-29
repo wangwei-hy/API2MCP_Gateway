@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -14,12 +14,18 @@
       <a href="/ui/services" data-route="/ui/services">API Registry</a>
       <a href="/ui/tools" data-route="/ui/tools">Tool Designer</a>
       <a href="/ui/servers" data-route="/ui/servers">MCP Server</a>
+      <a href="/ui/audit" data-route="/ui/audit">Audit</a>
+      <a href="/login" data-route="/login">登录</a>
     </nav>
   </header>
   <main id="app" class="content">
     <p class="muted">加载中…</p>
   </main>
+  <footer class="footer">
+    <p class="muted">API2MCP Gateway v0.3 — 单租户部署，租户隔离延后至 v0.8；高风险确认提示仅作告知提醒，不是访问控制；UI 不是安全边界，所有校验以服务端为准。</p>
+  </footer>
   <div id="toast" class="toast" hidden></div>
   <script src="/assets/app.js"></script>
 </body>
 </html>
+

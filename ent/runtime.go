@@ -5,22 +5,111 @@ package ent
 import (
 	"time"
 
+	"github.com/api2mcp/gateway/ent/adminsession"
+	"github.com/api2mcp/gateway/ent/adminuser"
 	"github.com/api2mcp/gateway/ent/apiservice"
+	"github.com/api2mcp/gateway/ent/auditevent"
+	"github.com/api2mcp/gateway/ent/clientapikey"
+	"github.com/api2mcp/gateway/ent/clientidentity"
+	"github.com/api2mcp/gateway/ent/clientjwtidentitymapping"
+	"github.com/api2mcp/gateway/ent/clientrolebinding"
+	"github.com/api2mcp/gateway/ent/credential"
+	"github.com/api2mcp/gateway/ent/credentialversion"
 	"github.com/api2mcp/gateway/ent/mcpserver"
 	"github.com/api2mcp/gateway/ent/operation"
 	"github.com/api2mcp/gateway/ent/outputmapping"
 	"github.com/api2mcp/gateway/ent/parametermapping"
+	"github.com/api2mcp/gateway/ent/permission"
 	"github.com/api2mcp/gateway/ent/publishedtoolversion"
+	"github.com/api2mcp/gateway/ent/role"
+	"github.com/api2mcp/gateway/ent/rolebinding"
 	"github.com/api2mcp/gateway/ent/schema"
 	"github.com/api2mcp/gateway/ent/servertoolassociation"
 	"github.com/api2mcp/gateway/ent/specversion"
 	"github.com/api2mcp/gateway/ent/tooldraft"
+	"github.com/api2mcp/gateway/ent/toolpolicy"
 )
 
 // The init function reads all schema descriptors with runtime code
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	adminsessionFields := schema.AdminSession{}.Fields()
+	_ = adminsessionFields
+	// adminsessionDescAdminUserID is the schema descriptor for admin_user_id field.
+	adminsessionDescAdminUserID := adminsessionFields[1].Descriptor()
+	// adminsession.AdminUserIDValidator is a validator for the "admin_user_id" field. It is called by the builders before save.
+	adminsession.AdminUserIDValidator = adminsessionDescAdminUserID.Validators[0].(func(string) error)
+	// adminsessionDescTokenHash is the schema descriptor for token_hash field.
+	adminsessionDescTokenHash := adminsessionFields[2].Descriptor()
+	// adminsession.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
+	adminsession.TokenHashValidator = adminsessionDescTokenHash.Validators[0].(func(string) error)
+	// adminsessionDescCsrfTokenHash is the schema descriptor for csrf_token_hash field.
+	adminsessionDescCsrfTokenHash := adminsessionFields[3].Descriptor()
+	// adminsession.CsrfTokenHashValidator is a validator for the "csrf_token_hash" field. It is called by the builders before save.
+	adminsession.CsrfTokenHashValidator = adminsessionDescCsrfTokenHash.Validators[0].(func(string) error)
+	// adminsessionDescLastSeenAt is the schema descriptor for last_seen_at field.
+	adminsessionDescLastSeenAt := adminsessionFields[5].Descriptor()
+	// adminsession.DefaultLastSeenAt holds the default value on creation for the last_seen_at field.
+	adminsession.DefaultLastSeenAt = adminsessionDescLastSeenAt.Default.(func() time.Time)
+	// adminsessionDescRevoked is the schema descriptor for revoked field.
+	adminsessionDescRevoked := adminsessionFields[7].Descriptor()
+	// adminsession.DefaultRevoked holds the default value on creation for the revoked field.
+	adminsession.DefaultRevoked = adminsessionDescRevoked.Default.(bool)
+	// adminsessionDescCreatedAt is the schema descriptor for created_at field.
+	adminsessionDescCreatedAt := adminsessionFields[8].Descriptor()
+	// adminsession.DefaultCreatedAt holds the default value on creation for the created_at field.
+	adminsession.DefaultCreatedAt = adminsessionDescCreatedAt.Default.(func() time.Time)
+	// adminsessionDescID is the schema descriptor for id field.
+	adminsessionDescID := adminsessionFields[0].Descriptor()
+	// adminsession.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	adminsession.IDValidator = adminsessionDescID.Validators[0].(func(string) error)
+	adminuserFields := schema.AdminUser{}.Fields()
+	_ = adminuserFields
+	// adminuserDescUsername is the schema descriptor for username field.
+	adminuserDescUsername := adminuserFields[1].Descriptor()
+	// adminuser.UsernameValidator is a validator for the "username" field. It is called by the builders before save.
+	adminuser.UsernameValidator = adminuserDescUsername.Validators[0].(func(string) error)
+	// adminuserDescPasswordHash is the schema descriptor for password_hash field.
+	adminuserDescPasswordHash := adminuserFields[2].Descriptor()
+	// adminuser.PasswordHashValidator is a validator for the "password_hash" field. It is called by the builders before save.
+	adminuser.PasswordHashValidator = adminuserDescPasswordHash.Validators[0].(func(string) error)
+	// adminuserDescStatus is the schema descriptor for status field.
+	adminuserDescStatus := adminuserFields[3].Descriptor()
+	// adminuser.DefaultStatus holds the default value on creation for the status field.
+	adminuser.DefaultStatus = adminuserDescStatus.Default.(string)
+	// adminuser.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	adminuser.StatusValidator = adminuserDescStatus.Validators[0].(func(string) error)
+	// adminuserDescMustChangePassword is the schema descriptor for must_change_password field.
+	adminuserDescMustChangePassword := adminuserFields[4].Descriptor()
+	// adminuser.DefaultMustChangePassword holds the default value on creation for the must_change_password field.
+	adminuser.DefaultMustChangePassword = adminuserDescMustChangePassword.Default.(bool)
+	// adminuserDescAuthVersion is the schema descriptor for auth_version field.
+	adminuserDescAuthVersion := adminuserFields[5].Descriptor()
+	// adminuser.DefaultAuthVersion holds the default value on creation for the auth_version field.
+	adminuser.DefaultAuthVersion = adminuserDescAuthVersion.Default.(int64)
+	// adminuser.AuthVersionValidator is a validator for the "auth_version" field. It is called by the builders before save.
+	adminuser.AuthVersionValidator = adminuserDescAuthVersion.Validators[0].(func(int64) error)
+	// adminuserDescFailedLoginCount is the schema descriptor for failed_login_count field.
+	adminuserDescFailedLoginCount := adminuserFields[6].Descriptor()
+	// adminuser.DefaultFailedLoginCount holds the default value on creation for the failed_login_count field.
+	adminuser.DefaultFailedLoginCount = adminuserDescFailedLoginCount.Default.(int)
+	// adminuser.FailedLoginCountValidator is a validator for the "failed_login_count" field. It is called by the builders before save.
+	adminuser.FailedLoginCountValidator = adminuserDescFailedLoginCount.Validators[0].(func(int) error)
+	// adminuserDescCreatedAt is the schema descriptor for created_at field.
+	adminuserDescCreatedAt := adminuserFields[8].Descriptor()
+	// adminuser.DefaultCreatedAt holds the default value on creation for the created_at field.
+	adminuser.DefaultCreatedAt = adminuserDescCreatedAt.Default.(func() time.Time)
+	// adminuserDescUpdatedAt is the schema descriptor for updated_at field.
+	adminuserDescUpdatedAt := adminuserFields[9].Descriptor()
+	// adminuser.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	adminuser.DefaultUpdatedAt = adminuserDescUpdatedAt.Default.(func() time.Time)
+	// adminuser.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	adminuser.UpdateDefaultUpdatedAt = adminuserDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// adminuserDescID is the schema descriptor for id field.
+	adminuserDescID := adminuserFields[0].Descriptor()
+	// adminuser.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	adminuser.IDValidator = adminuserDescID.Validators[0].(func(string) error)
 	apiserviceFields := schema.ApiService{}.Fields()
 	_ = apiserviceFields
 	// apiserviceDescName is the schema descriptor for name field.
@@ -55,6 +144,304 @@ func init() {
 	apiserviceDescID := apiserviceFields[0].Descriptor()
 	// apiservice.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	apiservice.IDValidator = apiserviceDescID.Validators[0].(func(string) error)
+	auditeventFields := schema.AuditEvent{}.Fields()
+	_ = auditeventFields
+	// auditeventDescOccurredAt is the schema descriptor for occurred_at field.
+	auditeventDescOccurredAt := auditeventFields[1].Descriptor()
+	// auditevent.DefaultOccurredAt holds the default value on creation for the occurred_at field.
+	auditevent.DefaultOccurredAt = auditeventDescOccurredAt.Default.(func() time.Time)
+	// auditeventDescActorType is the schema descriptor for actor_type field.
+	auditeventDescActorType := auditeventFields[2].Descriptor()
+	// auditevent.ActorTypeValidator is a validator for the "actor_type" field. It is called by the builders before save.
+	auditevent.ActorTypeValidator = func() func(string) error {
+		validators := auditeventDescActorType.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(actor_type string) error {
+			for _, fn := range fns {
+				if err := fn(actor_type); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// auditeventDescActorID is the schema descriptor for actor_id field.
+	auditeventDescActorID := auditeventFields[3].Descriptor()
+	// auditevent.DefaultActorID holds the default value on creation for the actor_id field.
+	auditevent.DefaultActorID = auditeventDescActorID.Default.(string)
+	// auditeventDescAction is the schema descriptor for action field.
+	auditeventDescAction := auditeventFields[4].Descriptor()
+	// auditevent.ActionValidator is a validator for the "action" field. It is called by the builders before save.
+	auditevent.ActionValidator = auditeventDescAction.Validators[0].(func(string) error)
+	// auditeventDescResourceType is the schema descriptor for resource_type field.
+	auditeventDescResourceType := auditeventFields[5].Descriptor()
+	// auditevent.ResourceTypeValidator is a validator for the "resource_type" field. It is called by the builders before save.
+	auditevent.ResourceTypeValidator = auditeventDescResourceType.Validators[0].(func(string) error)
+	// auditeventDescResourceID is the schema descriptor for resource_id field.
+	auditeventDescResourceID := auditeventFields[6].Descriptor()
+	// auditevent.DefaultResourceID holds the default value on creation for the resource_id field.
+	auditevent.DefaultResourceID = auditeventDescResourceID.Default.(string)
+	// auditeventDescOutcome is the schema descriptor for outcome field.
+	auditeventDescOutcome := auditeventFields[7].Descriptor()
+	// auditevent.OutcomeValidator is a validator for the "outcome" field. It is called by the builders before save.
+	auditevent.OutcomeValidator = func() func(string) error {
+		validators := auditeventDescOutcome.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(outcome string) error {
+			for _, fn := range fns {
+				if err := fn(outcome); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// auditeventDescReasonCode is the schema descriptor for reason_code field.
+	auditeventDescReasonCode := auditeventFields[8].Descriptor()
+	// auditevent.DefaultReasonCode holds the default value on creation for the reason_code field.
+	auditevent.DefaultReasonCode = auditeventDescReasonCode.Default.(string)
+	// auditeventDescPolicyVersion is the schema descriptor for policy_version field.
+	auditeventDescPolicyVersion := auditeventFields[9].Descriptor()
+	// auditevent.PolicyVersionValidator is a validator for the "policy_version" field. It is called by the builders before save.
+	auditevent.PolicyVersionValidator = auditeventDescPolicyVersion.Validators[0].(func(int64) error)
+	// auditeventDescTest is the schema descriptor for test field.
+	auditeventDescTest := auditeventFields[11].Descriptor()
+	// auditevent.DefaultTest holds the default value on creation for the test field.
+	auditevent.DefaultTest = auditeventDescTest.Default.(bool)
+	// auditeventDescUserIdentity is the schema descriptor for user_identity field.
+	auditeventDescUserIdentity := auditeventFields[12].Descriptor()
+	// auditevent.UserIdentityValidator is a validator for the "user_identity" field. It is called by the builders before save.
+	auditevent.UserIdentityValidator = auditeventDescUserIdentity.Validators[0].(func(string) error)
+	// auditeventDescSourceIP is the schema descriptor for source_ip field.
+	auditeventDescSourceIP := auditeventFields[13].Descriptor()
+	// auditevent.DefaultSourceIP holds the default value on creation for the source_ip field.
+	auditevent.DefaultSourceIP = auditeventDescSourceIP.Default.(string)
+	// auditeventDescUserAgent is the schema descriptor for user_agent field.
+	auditeventDescUserAgent := auditeventFields[14].Descriptor()
+	// auditevent.DefaultUserAgent holds the default value on creation for the user_agent field.
+	auditevent.DefaultUserAgent = auditeventDescUserAgent.Default.(string)
+	// auditevent.UserAgentValidator is a validator for the "user_agent" field. It is called by the builders before save.
+	auditevent.UserAgentValidator = auditeventDescUserAgent.Validators[0].(func(string) error)
+	// auditeventDescCorrelationID is the schema descriptor for correlation_id field.
+	auditeventDescCorrelationID := auditeventFields[15].Descriptor()
+	// auditevent.DefaultCorrelationID holds the default value on creation for the correlation_id field.
+	auditevent.DefaultCorrelationID = auditeventDescCorrelationID.Default.(string)
+	// auditeventDescID is the schema descriptor for id field.
+	auditeventDescID := auditeventFields[0].Descriptor()
+	// auditevent.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	auditevent.IDValidator = auditeventDescID.Validators[0].(func(string) error)
+	clientapikeyFields := schema.ClientApiKey{}.Fields()
+	_ = clientapikeyFields
+	// clientapikeyDescClientID is the schema descriptor for client_id field.
+	clientapikeyDescClientID := clientapikeyFields[1].Descriptor()
+	// clientapikey.ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
+	clientapikey.ClientIDValidator = clientapikeyDescClientID.Validators[0].(func(string) error)
+	// clientapikeyDescName is the schema descriptor for name field.
+	clientapikeyDescName := clientapikeyFields[2].Descriptor()
+	// clientapikey.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	clientapikey.NameValidator = clientapikeyDescName.Validators[0].(func(string) error)
+	// clientapikeyDescPrefix is the schema descriptor for prefix field.
+	clientapikeyDescPrefix := clientapikeyFields[3].Descriptor()
+	// clientapikey.PrefixValidator is a validator for the "prefix" field. It is called by the builders before save.
+	clientapikey.PrefixValidator = clientapikeyDescPrefix.Validators[0].(func(string) error)
+	// clientapikeyDescLast4 is the schema descriptor for last4 field.
+	clientapikeyDescLast4 := clientapikeyFields[4].Descriptor()
+	// clientapikey.DefaultLast4 holds the default value on creation for the last4 field.
+	clientapikey.DefaultLast4 = clientapikeyDescLast4.Default.(string)
+	// clientapikeyDescKeyHash is the schema descriptor for key_hash field.
+	clientapikeyDescKeyHash := clientapikeyFields[5].Descriptor()
+	// clientapikey.KeyHashValidator is a validator for the "key_hash" field. It is called by the builders before save.
+	clientapikey.KeyHashValidator = clientapikeyDescKeyHash.Validators[0].(func(string) error)
+	// clientapikeyDescStatus is the schema descriptor for status field.
+	clientapikeyDescStatus := clientapikeyFields[6].Descriptor()
+	// clientapikey.DefaultStatus holds the default value on creation for the status field.
+	clientapikey.DefaultStatus = clientapikeyDescStatus.Default.(string)
+	// clientapikey.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	clientapikey.StatusValidator = clientapikeyDescStatus.Validators[0].(func(string) error)
+	// clientapikeyDescRotation is the schema descriptor for rotation field.
+	clientapikeyDescRotation := clientapikeyFields[8].Descriptor()
+	// clientapikey.DefaultRotation holds the default value on creation for the rotation field.
+	clientapikey.DefaultRotation = clientapikeyDescRotation.Default.(int)
+	// clientapikey.RotationValidator is a validator for the "rotation" field. It is called by the builders before save.
+	clientapikey.RotationValidator = clientapikeyDescRotation.Validators[0].(func(int) error)
+	// clientapikeyDescFailedCount is the schema descriptor for failed_count field.
+	clientapikeyDescFailedCount := clientapikeyFields[9].Descriptor()
+	// clientapikey.DefaultFailedCount holds the default value on creation for the failed_count field.
+	clientapikey.DefaultFailedCount = clientapikeyDescFailedCount.Default.(int)
+	// clientapikey.FailedCountValidator is a validator for the "failed_count" field. It is called by the builders before save.
+	clientapikey.FailedCountValidator = clientapikeyDescFailedCount.Validators[0].(func(int) error)
+	// clientapikeyDescCreatedAt is the schema descriptor for created_at field.
+	clientapikeyDescCreatedAt := clientapikeyFields[11].Descriptor()
+	// clientapikey.DefaultCreatedAt holds the default value on creation for the created_at field.
+	clientapikey.DefaultCreatedAt = clientapikeyDescCreatedAt.Default.(func() time.Time)
+	// clientapikeyDescID is the schema descriptor for id field.
+	clientapikeyDescID := clientapikeyFields[0].Descriptor()
+	// clientapikey.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	clientapikey.IDValidator = clientapikeyDescID.Validators[0].(func(string) error)
+	clientidentityFields := schema.ClientIdentity{}.Fields()
+	_ = clientidentityFields
+	// clientidentityDescName is the schema descriptor for name field.
+	clientidentityDescName := clientidentityFields[1].Descriptor()
+	// clientidentity.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	clientidentity.NameValidator = clientidentityDescName.Validators[0].(func(string) error)
+	// clientidentityDescStatus is the schema descriptor for status field.
+	clientidentityDescStatus := clientidentityFields[2].Descriptor()
+	// clientidentity.DefaultStatus holds the default value on creation for the status field.
+	clientidentity.DefaultStatus = clientidentityDescStatus.Default.(string)
+	// clientidentity.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	clientidentity.StatusValidator = clientidentityDescStatus.Validators[0].(func(string) error)
+	// clientidentityDescCreatedAt is the schema descriptor for created_at field.
+	clientidentityDescCreatedAt := clientidentityFields[3].Descriptor()
+	// clientidentity.DefaultCreatedAt holds the default value on creation for the created_at field.
+	clientidentity.DefaultCreatedAt = clientidentityDescCreatedAt.Default.(func() time.Time)
+	// clientidentityDescUpdatedAt is the schema descriptor for updated_at field.
+	clientidentityDescUpdatedAt := clientidentityFields[4].Descriptor()
+	// clientidentity.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	clientidentity.DefaultUpdatedAt = clientidentityDescUpdatedAt.Default.(func() time.Time)
+	// clientidentity.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	clientidentity.UpdateDefaultUpdatedAt = clientidentityDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// clientidentityDescID is the schema descriptor for id field.
+	clientidentityDescID := clientidentityFields[0].Descriptor()
+	// clientidentity.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	clientidentity.IDValidator = clientidentityDescID.Validators[0].(func(string) error)
+	clientjwtidentitymappingFields := schema.ClientJwtIdentityMapping{}.Fields()
+	_ = clientjwtidentitymappingFields
+	// clientjwtidentitymappingDescIssuer is the schema descriptor for issuer field.
+	clientjwtidentitymappingDescIssuer := clientjwtidentitymappingFields[1].Descriptor()
+	// clientjwtidentitymapping.IssuerValidator is a validator for the "issuer" field. It is called by the builders before save.
+	clientjwtidentitymapping.IssuerValidator = clientjwtidentitymappingDescIssuer.Validators[0].(func(string) error)
+	// clientjwtidentitymappingDescSubject is the schema descriptor for subject field.
+	clientjwtidentitymappingDescSubject := clientjwtidentitymappingFields[2].Descriptor()
+	// clientjwtidentitymapping.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
+	clientjwtidentitymapping.SubjectValidator = clientjwtidentitymappingDescSubject.Validators[0].(func(string) error)
+	// clientjwtidentitymappingDescClientID is the schema descriptor for client_id field.
+	clientjwtidentitymappingDescClientID := clientjwtidentitymappingFields[3].Descriptor()
+	// clientjwtidentitymapping.ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
+	clientjwtidentitymapping.ClientIDValidator = clientjwtidentitymappingDescClientID.Validators[0].(func(string) error)
+	// clientjwtidentitymappingDescConfigName is the schema descriptor for config_name field.
+	clientjwtidentitymappingDescConfigName := clientjwtidentitymappingFields[4].Descriptor()
+	// clientjwtidentitymapping.DefaultConfigName holds the default value on creation for the config_name field.
+	clientjwtidentitymapping.DefaultConfigName = clientjwtidentitymappingDescConfigName.Default.(string)
+	// clientjwtidentitymapping.ConfigNameValidator is a validator for the "config_name" field. It is called by the builders before save.
+	clientjwtidentitymapping.ConfigNameValidator = clientjwtidentitymappingDescConfigName.Validators[0].(func(string) error)
+	// clientjwtidentitymappingDescCreatedAt is the schema descriptor for created_at field.
+	clientjwtidentitymappingDescCreatedAt := clientjwtidentitymappingFields[5].Descriptor()
+	// clientjwtidentitymapping.DefaultCreatedAt holds the default value on creation for the created_at field.
+	clientjwtidentitymapping.DefaultCreatedAt = clientjwtidentitymappingDescCreatedAt.Default.(func() time.Time)
+	// clientjwtidentitymappingDescUpdatedAt is the schema descriptor for updated_at field.
+	clientjwtidentitymappingDescUpdatedAt := clientjwtidentitymappingFields[6].Descriptor()
+	// clientjwtidentitymapping.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	clientjwtidentitymapping.DefaultUpdatedAt = clientjwtidentitymappingDescUpdatedAt.Default.(func() time.Time)
+	// clientjwtidentitymapping.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	clientjwtidentitymapping.UpdateDefaultUpdatedAt = clientjwtidentitymappingDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// clientjwtidentitymappingDescID is the schema descriptor for id field.
+	clientjwtidentitymappingDescID := clientjwtidentitymappingFields[0].Descriptor()
+	// clientjwtidentitymapping.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	clientjwtidentitymapping.IDValidator = clientjwtidentitymappingDescID.Validators[0].(func(string) error)
+	clientrolebindingFields := schema.ClientRoleBinding{}.Fields()
+	_ = clientrolebindingFields
+	// clientrolebindingDescClientID is the schema descriptor for client_id field.
+	clientrolebindingDescClientID := clientrolebindingFields[1].Descriptor()
+	// clientrolebinding.ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
+	clientrolebinding.ClientIDValidator = clientrolebindingDescClientID.Validators[0].(func(string) error)
+	// clientrolebindingDescRoleID is the schema descriptor for role_id field.
+	clientrolebindingDescRoleID := clientrolebindingFields[2].Descriptor()
+	// clientrolebinding.RoleIDValidator is a validator for the "role_id" field. It is called by the builders before save.
+	clientrolebinding.RoleIDValidator = clientrolebindingDescRoleID.Validators[0].(func(string) error)
+	// clientrolebindingDescCreatedAt is the schema descriptor for created_at field.
+	clientrolebindingDescCreatedAt := clientrolebindingFields[3].Descriptor()
+	// clientrolebinding.DefaultCreatedAt holds the default value on creation for the created_at field.
+	clientrolebinding.DefaultCreatedAt = clientrolebindingDescCreatedAt.Default.(func() time.Time)
+	// clientrolebindingDescID is the schema descriptor for id field.
+	clientrolebindingDescID := clientrolebindingFields[0].Descriptor()
+	// clientrolebinding.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	clientrolebinding.IDValidator = clientrolebindingDescID.Validators[0].(func(string) error)
+	credentialFields := schema.Credential{}.Fields()
+	_ = credentialFields
+	// credentialDescName is the schema descriptor for name field.
+	credentialDescName := credentialFields[1].Descriptor()
+	// credential.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	credential.NameValidator = credentialDescName.Validators[0].(func(string) error)
+	// credentialDescType is the schema descriptor for type field.
+	credentialDescType := credentialFields[2].Descriptor()
+	// credential.TypeValidator is a validator for the "type" field. It is called by the builders before save.
+	credential.TypeValidator = func() func(string) error {
+		validators := credentialDescType.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(_type string) error {
+			for _, fn := range fns {
+				if err := fn(_type); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// credentialDescHeaderName is the schema descriptor for header_name field.
+	credentialDescHeaderName := credentialFields[3].Descriptor()
+	// credential.DefaultHeaderName holds the default value on creation for the header_name field.
+	credential.DefaultHeaderName = credentialDescHeaderName.Default.(string)
+	// credentialDescStatus is the schema descriptor for status field.
+	credentialDescStatus := credentialFields[4].Descriptor()
+	// credential.DefaultStatus holds the default value on creation for the status field.
+	credential.DefaultStatus = credentialDescStatus.Default.(string)
+	// credential.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	credential.StatusValidator = credentialDescStatus.Validators[0].(func(string) error)
+	// credentialDescActiveVersion is the schema descriptor for active_version field.
+	credentialDescActiveVersion := credentialFields[5].Descriptor()
+	// credential.DefaultActiveVersion holds the default value on creation for the active_version field.
+	credential.DefaultActiveVersion = credentialDescActiveVersion.Default.(int64)
+	// credential.ActiveVersionValidator is a validator for the "active_version" field. It is called by the builders before save.
+	credential.ActiveVersionValidator = credentialDescActiveVersion.Validators[0].(func(int64) error)
+	// credentialDescCreatedAt is the schema descriptor for created_at field.
+	credentialDescCreatedAt := credentialFields[6].Descriptor()
+	// credential.DefaultCreatedAt holds the default value on creation for the created_at field.
+	credential.DefaultCreatedAt = credentialDescCreatedAt.Default.(func() time.Time)
+	// credentialDescUpdatedAt is the schema descriptor for updated_at field.
+	credentialDescUpdatedAt := credentialFields[7].Descriptor()
+	// credential.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	credential.DefaultUpdatedAt = credentialDescUpdatedAt.Default.(func() time.Time)
+	// credential.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	credential.UpdateDefaultUpdatedAt = credentialDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// credentialDescID is the schema descriptor for id field.
+	credentialDescID := credentialFields[0].Descriptor()
+	// credential.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	credential.IDValidator = credentialDescID.Validators[0].(func(string) error)
+	credentialversionFields := schema.CredentialVersion{}.Fields()
+	_ = credentialversionFields
+	// credentialversionDescCredentialID is the schema descriptor for credential_id field.
+	credentialversionDescCredentialID := credentialversionFields[1].Descriptor()
+	// credentialversion.CredentialIDValidator is a validator for the "credential_id" field. It is called by the builders before save.
+	credentialversion.CredentialIDValidator = credentialversionDescCredentialID.Validators[0].(func(string) error)
+	// credentialversionDescVersion is the schema descriptor for version field.
+	credentialversionDescVersion := credentialversionFields[2].Descriptor()
+	// credentialversion.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	credentialversion.VersionValidator = credentialversionDescVersion.Validators[0].(func(int64) error)
+	// credentialversionDescCiphertext is the schema descriptor for ciphertext field.
+	credentialversionDescCiphertext := credentialversionFields[3].Descriptor()
+	// credentialversion.CiphertextValidator is a validator for the "ciphertext" field. It is called by the builders before save.
+	credentialversion.CiphertextValidator = credentialversionDescCiphertext.Validators[0].(func([]byte) error)
+	// credentialversionDescNonce is the schema descriptor for nonce field.
+	credentialversionDescNonce := credentialversionFields[4].Descriptor()
+	// credentialversion.NonceValidator is a validator for the "nonce" field. It is called by the builders before save.
+	credentialversion.NonceValidator = credentialversionDescNonce.Validators[0].(func([]byte) error)
+	// credentialversionDescCreatedAt is the schema descriptor for created_at field.
+	credentialversionDescCreatedAt := credentialversionFields[5].Descriptor()
+	// credentialversion.DefaultCreatedAt holds the default value on creation for the created_at field.
+	credentialversion.DefaultCreatedAt = credentialversionDescCreatedAt.Default.(func() time.Time)
+	// credentialversionDescID is the schema descriptor for id field.
+	credentialversionDescID := credentialversionFields[0].Descriptor()
+	// credentialversion.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	credentialversion.IDValidator = credentialversionDescID.Validators[0].(func(string) error)
 	mcpserverFields := schema.McpServer{}.Fields()
 	_ = mcpserverFields
 	// mcpserverDescName is the schema descriptor for name field.
@@ -209,6 +596,20 @@ func init() {
 	parametermappingDescID := parametermappingFields[0].Descriptor()
 	// parametermapping.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	parametermapping.IDValidator = parametermappingDescID.Validators[0].(func(string) error)
+	permissionFields := schema.Permission{}.Fields()
+	_ = permissionFields
+	// permissionDescKey is the schema descriptor for key field.
+	permissionDescKey := permissionFields[1].Descriptor()
+	// permission.KeyValidator is a validator for the "key" field. It is called by the builders before save.
+	permission.KeyValidator = permissionDescKey.Validators[0].(func(string) error)
+	// permissionDescDescription is the schema descriptor for description field.
+	permissionDescDescription := permissionFields[2].Descriptor()
+	// permission.DefaultDescription holds the default value on creation for the description field.
+	permission.DefaultDescription = permissionDescDescription.Default.(string)
+	// permissionDescID is the schema descriptor for id field.
+	permissionDescID := permissionFields[0].Descriptor()
+	// permission.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	permission.IDValidator = permissionDescID.Validators[0].(func(string) error)
 	publishedtoolversionFields := schema.PublishedToolVersion{}.Fields()
 	_ = publishedtoolversionFields
 	// publishedtoolversionDescToolID is the schema descriptor for tool_id field.
@@ -227,6 +628,52 @@ func init() {
 	publishedtoolversionDescID := publishedtoolversionFields[0].Descriptor()
 	// publishedtoolversion.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	publishedtoolversion.IDValidator = publishedtoolversionDescID.Validators[0].(func(string) error)
+	roleFields := schema.Role{}.Fields()
+	_ = roleFields
+	// roleDescName is the schema descriptor for name field.
+	roleDescName := roleFields[1].Descriptor()
+	// role.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	role.NameValidator = roleDescName.Validators[0].(func(string) error)
+	// roleDescBuiltin is the schema descriptor for builtin field.
+	roleDescBuiltin := roleFields[2].Descriptor()
+	// role.DefaultBuiltin holds the default value on creation for the builtin field.
+	role.DefaultBuiltin = roleDescBuiltin.Default.(bool)
+	// roleDescDescription is the schema descriptor for description field.
+	roleDescDescription := roleFields[3].Descriptor()
+	// role.DefaultDescription holds the default value on creation for the description field.
+	role.DefaultDescription = roleDescDescription.Default.(string)
+	// roleDescCreatedAt is the schema descriptor for created_at field.
+	roleDescCreatedAt := roleFields[5].Descriptor()
+	// role.DefaultCreatedAt holds the default value on creation for the created_at field.
+	role.DefaultCreatedAt = roleDescCreatedAt.Default.(func() time.Time)
+	// roleDescUpdatedAt is the schema descriptor for updated_at field.
+	roleDescUpdatedAt := roleFields[6].Descriptor()
+	// role.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	role.DefaultUpdatedAt = roleDescUpdatedAt.Default.(func() time.Time)
+	// role.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	role.UpdateDefaultUpdatedAt = roleDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// roleDescID is the schema descriptor for id field.
+	roleDescID := roleFields[0].Descriptor()
+	// role.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	role.IDValidator = roleDescID.Validators[0].(func(string) error)
+	rolebindingFields := schema.RoleBinding{}.Fields()
+	_ = rolebindingFields
+	// rolebindingDescUserID is the schema descriptor for user_id field.
+	rolebindingDescUserID := rolebindingFields[1].Descriptor()
+	// rolebinding.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	rolebinding.UserIDValidator = rolebindingDescUserID.Validators[0].(func(string) error)
+	// rolebindingDescRoleID is the schema descriptor for role_id field.
+	rolebindingDescRoleID := rolebindingFields[2].Descriptor()
+	// rolebinding.RoleIDValidator is a validator for the "role_id" field. It is called by the builders before save.
+	rolebinding.RoleIDValidator = rolebindingDescRoleID.Validators[0].(func(string) error)
+	// rolebindingDescCreatedAt is the schema descriptor for created_at field.
+	rolebindingDescCreatedAt := rolebindingFields[3].Descriptor()
+	// rolebinding.DefaultCreatedAt holds the default value on creation for the created_at field.
+	rolebinding.DefaultCreatedAt = rolebindingDescCreatedAt.Default.(func() time.Time)
+	// rolebindingDescID is the schema descriptor for id field.
+	rolebindingDescID := rolebindingFields[0].Descriptor()
+	// rolebinding.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	rolebinding.IDValidator = rolebindingDescID.Validators[0].(func(string) error)
 	servertoolassociationFields := schema.ServerToolAssociation{}.Fields()
 	_ = servertoolassociationFields
 	// servertoolassociationDescServerID is the schema descriptor for server_id field.
@@ -335,4 +782,52 @@ func init() {
 	tooldraftDescID := tooldraftFields[0].Descriptor()
 	// tooldraft.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	tooldraft.IDValidator = tooldraftDescID.Validators[0].(func(string) error)
+	toolpolicyFields := schema.ToolPolicy{}.Fields()
+	_ = toolpolicyFields
+	// toolpolicyDescToolID is the schema descriptor for tool_id field.
+	toolpolicyDescToolID := toolpolicyFields[1].Descriptor()
+	// toolpolicy.ToolIDValidator is a validator for the "tool_id" field. It is called by the builders before save.
+	toolpolicy.ToolIDValidator = toolpolicyDescToolID.Validators[0].(func(string) error)
+	// toolpolicyDescRiskLevel is the schema descriptor for risk_level field.
+	toolpolicyDescRiskLevel := toolpolicyFields[2].Descriptor()
+	// toolpolicy.DefaultRiskLevel holds the default value on creation for the risk_level field.
+	toolpolicy.DefaultRiskLevel = toolpolicyDescRiskLevel.Default.(string)
+	// toolpolicy.RiskLevelValidator is a validator for the "risk_level" field. It is called by the builders before save.
+	toolpolicy.RiskLevelValidator = toolpolicyDescRiskLevel.Validators[0].(func(string) error)
+	// toolpolicyDescAllowAllAuthenticated is the schema descriptor for allow_all_authenticated field.
+	toolpolicyDescAllowAllAuthenticated := toolpolicyFields[6].Descriptor()
+	// toolpolicy.DefaultAllowAllAuthenticated holds the default value on creation for the allow_all_authenticated field.
+	toolpolicy.DefaultAllowAllAuthenticated = toolpolicyDescAllowAllAuthenticated.Default.(bool)
+	// toolpolicyDescRateLimitPerMinute is the schema descriptor for rate_limit_per_minute field.
+	toolpolicyDescRateLimitPerMinute := toolpolicyFields[7].Descriptor()
+	// toolpolicy.DefaultRateLimitPerMinute holds the default value on creation for the rate_limit_per_minute field.
+	toolpolicy.DefaultRateLimitPerMinute = toolpolicyDescRateLimitPerMinute.Default.(int)
+	// toolpolicy.RateLimitPerMinuteValidator is a validator for the "rate_limit_per_minute" field. It is called by the builders before save.
+	toolpolicy.RateLimitPerMinuteValidator = toolpolicyDescRateLimitPerMinute.Validators[0].(func(int) error)
+	// toolpolicyDescConfirmationRequired is the schema descriptor for confirmation_required field.
+	toolpolicyDescConfirmationRequired := toolpolicyFields[8].Descriptor()
+	// toolpolicy.DefaultConfirmationRequired holds the default value on creation for the confirmation_required field.
+	toolpolicy.DefaultConfirmationRequired = toolpolicyDescConfirmationRequired.Default.(bool)
+	// toolpolicyDescPolicyVersion is the schema descriptor for policy_version field.
+	toolpolicyDescPolicyVersion := toolpolicyFields[9].Descriptor()
+	// toolpolicy.DefaultPolicyVersion holds the default value on creation for the policy_version field.
+	toolpolicy.DefaultPolicyVersion = toolpolicyDescPolicyVersion.Default.(int64)
+	// toolpolicy.PolicyVersionValidator is a validator for the "policy_version" field. It is called by the builders before save.
+	toolpolicy.PolicyVersionValidator = toolpolicyDescPolicyVersion.Validators[0].(func(int64) error)
+	// toolpolicyDescSource is the schema descriptor for source field.
+	toolpolicyDescSource := toolpolicyFields[10].Descriptor()
+	// toolpolicy.DefaultSource holds the default value on creation for the source field.
+	toolpolicy.DefaultSource = toolpolicyDescSource.Default.(string)
+	// toolpolicy.SourceValidator is a validator for the "source" field. It is called by the builders before save.
+	toolpolicy.SourceValidator = toolpolicyDescSource.Validators[0].(func(string) error)
+	// toolpolicyDescUpdatedAt is the schema descriptor for updated_at field.
+	toolpolicyDescUpdatedAt := toolpolicyFields[11].Descriptor()
+	// toolpolicy.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	toolpolicy.DefaultUpdatedAt = toolpolicyDescUpdatedAt.Default.(func() time.Time)
+	// toolpolicy.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	toolpolicy.UpdateDefaultUpdatedAt = toolpolicyDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// toolpolicyDescID is the schema descriptor for id field.
+	toolpolicyDescID := toolpolicyFields[0].Descriptor()
+	// toolpolicy.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	toolpolicy.IDValidator = toolpolicyDescID.Validators[0].(func(string) error)
 }

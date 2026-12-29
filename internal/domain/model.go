@@ -316,6 +316,9 @@ type ApiService struct {
 	Status      ServiceStatus
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// ActiveCredentialID optionally points at the single active Credential
+	// used by this service (domain-model-v0.3.md §3).
+	ActiveCredentialID *string
 }
 
 // ParseReport holds the non-fatal diagnostics produced while importing an

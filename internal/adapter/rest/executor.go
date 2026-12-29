@@ -66,6 +66,10 @@ type Executor struct {
 	// net.Dialer; same-package tests replace it with a recording/blocking
 	// dialer to assert zero outbound traffic. It is not an exported API.
 	dialContext func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	// v03 carries the injected SSRF dependencies (resolver/dialer/guard). It is
+	// nil for v0.2 executors, which keeps the v0.2 behavior byte-identical.
+	v03 *v03Options
 }
 
 var _ ports.ToolExecutor = (*Executor)(nil)
@@ -142,7 +146,25 @@ func (e *Executor) Execute(ctx context.Context, req ports.ExecutionRequest) (por
 		return ports.ExecutionResult{}, err
 	}
 
-	resp, err := e.client.Do(httpReq)
+	// v0.3: pre-dial DNS/IP validation and IP pinning (G-09 minimal boundary).
+	// The validated IP is the only address actually dialed; Host/SNI stay the
+	// original Service host.
+	client := e.client
+	if e.v03 != nil && e.v03.resolver != nil {
+		pinned, err := e.resolveAndValidate(ctx, httpReq.URL.Host)
+		if err != nil {
+			return ports.ExecutionResult{}, err
+		}
+		_, port, _ := net.SplitHostPort(httpReq.URL.Host)
+		pinnedTransport := &http.Transport{
+			DialContext:           e.pinnedDialer(pinned, port),
+			TLSHandshakeTimeout:   e.cfg.ConnectTimeout,
+			ResponseHeaderTimeout: 0,
+		}
+		client = &http.Client{Transport: pinnedTransport, Timeout: e.cfg.RequestTimeout, CheckRedirect: checkRedirect}
+	}
+
+	resp, err := client.Do(httpReq)
 	if resp != nil {
 		defer resp.Body.Close()
 	}
@@ -191,6 +213,26 @@ func (e *Executor) buildRequest(ctx context.Context, req ports.ExecutionRequest)
 	headers, err := buildHeaders(req.Headers)
 	if err != nil {
 		return nil, err
+	}
+
+	// v0.3: assert the final URL matches the Service Base URL, then inject the
+	// resolved credential. A credential can only reach the Service host. For
+	// v0.3 executors the trusted startup configuration is the Service Base
+	// URL; a request-supplied BaseURL that diverges from it is rejected
+	// before any dial.
+	if req.Credential != nil || e.v03 != nil {
+		serviceBaseURL := e.effectiveBaseURL(req.BaseURL)
+		if e.v03 != nil {
+			serviceBaseURL = strings.TrimSpace(e.cfg.BaseURL)
+		}
+		if err := assertRequestHost(parsed, serviceBaseURL); err != nil {
+			return nil, err
+		}
+	}
+	if req.Credential != nil {
+		if err := applyCredential(headers, req.Credential); err != nil {
+			return nil, err
+		}
 	}
 
 	var body io.Reader

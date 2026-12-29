@@ -54,22 +54,34 @@ import (
 	pent "github.com/api2mcp/gateway/internal/adapter/persistence/ent"
 	"github.com/api2mcp/gateway/internal/adapter/rest"
 	"github.com/api2mcp/gateway/internal/adapter/web"
+	"github.com/api2mcp/gateway/internal/application/adminauth"
 	"github.com/api2mcp/gateway/internal/application/adminquery"
+	"github.com/api2mcp/gateway/internal/application/audit"
 	"github.com/api2mcp/gateway/internal/application/browsing"
+	"github.com/api2mcp/gateway/internal/application/clientauth"
+	"github.com/api2mcp/gateway/internal/application/credential"
 	"github.com/api2mcp/gateway/internal/application/design"
 	"github.com/api2mcp/gateway/internal/application/importpipeline"
 	"github.com/api2mcp/gateway/internal/application/mapping"
+	"github.com/api2mcp/gateway/internal/application/migration"
+	"github.com/api2mcp/gateway/internal/application/policy"
 	"github.com/api2mcp/gateway/internal/application/ports"
 	"github.com/api2mcp/gateway/internal/application/publish"
+	"github.com/api2mcp/gateway/internal/application/ratelimit"
+	"github.com/api2mcp/gateway/internal/application/rbac"
 	"github.com/api2mcp/gateway/internal/application/schemaconv"
 	"github.com/api2mcp/gateway/internal/application/servermgmt"
 	"github.com/api2mcp/gateway/internal/application/service"
 	"github.com/api2mcp/gateway/internal/application/testworkbench"
 	"github.com/api2mcp/gateway/internal/application/toolcall"
 	"github.com/api2mcp/gateway/internal/domain"
+	"github.com/api2mcp/gateway/internal/platform/clock"
 	"github.com/api2mcp/gateway/internal/platform/config"
 	"github.com/api2mcp/gateway/internal/platform/correlation"
+	platformcrypto "github.com/api2mcp/gateway/internal/platform/crypto"
+	"github.com/api2mcp/gateway/internal/platform/jwtverify"
 	platformlog "github.com/api2mcp/gateway/internal/platform/logging"
+	"github.com/api2mcp/gateway/internal/platform/ratelimitstore"
 	"github.com/api2mcp/gateway/internal/platform/redact"
 )
 
@@ -112,6 +124,9 @@ type startupOptions struct {
 	// written and the serve goroutine has started. It receives the real bound
 	// address so a test can reach a "127.0.0.1:0" ephemeral port.
 	onReady func(net.Addr)
+	// skipV03 disables the v0.3 static JWT / master-key fail-fast gate. It is
+	// used only by v0.1/v0.2 regression tests that do not exercise v0.3.
+	skipV03 bool
 }
 
 // run is the testable entry point. It returns the process exit code:
@@ -152,6 +167,27 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err := cfg.Validate(); err != nil {
 		return fatal(stderr, err)
 	}
+
+	// 1b. v0.3 fail-fast gate: master key + static JWT config are validated
+	//     before any database work. Missing/invalid material fails startup
+	//     (ADR-0028, jwt-static-v0.3.md §2).
+	var v03 *config.V03Config
+	var cipher *platformcrypto.Cipher
+	if !opts.skipV03 {
+		loaded, err := config.LoadV03(ctx, configPath)
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		v03 = loaded
+		if v03.CredentialMasterKey != nil {
+			c, err := platformcrypto.NewCipher(v03.CredentialMasterKey)
+			if err != nil {
+				return fatal(stderr, fmt.Errorf("%s: credential master key is invalid", config.CodeInvalidConfig))
+			}
+			cipher = c
+		}
+	}
+	_ = cipher
 
 	// 2. Local-only import chain: import -> extract -> convert -> summary.
 	//    The startup spec (spec_file_path) seeds the v0.1 compatibility catalog;
@@ -223,6 +259,36 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	repos := pent.NewRepositories(client)
 	uow := pent.NewUnitOfWork(client)
 
+	// 6b. v0.3 startup migration: permission/role seeds, bootstrap
+	//     administrator (only when the DB has none), v0.2 default ToolPolicy
+	//     generation, then the fixed migration-default warning
+	//     (T-V03-07 / REQ-0301-3, REQ-0307-10).
+	var migrationPolicyCount int
+	if v03 != nil {
+		auditWriter, err := audit.NewWriter(repos.AuditEvents, audit.Options{
+			Redactor: redact.Containment{},
+			Clock:    clock.System{},
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		migrator, err := migration.New(uow, migration.Options{
+			BootstrapUsername: v03.BootstrapAdminUsername,
+			BootstrapPassword: v03.BootstrapAdminPassword,
+			Clock:             clock.System{},
+			PasswordHasher:    &argon2Hasher{params: argon2ParamsFrom(v03)},
+			Audit:             auditWriter,
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		result, err := migrator.Run(ctx)
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		migrationPolicyCount = result.MigrationPolicyCount
+	}
+
 	// 7. Management use cases (module-interfaces-v0.2.md §1.2). Each factory
 	//    validates its own dependencies; a failure is an assembly error.
 	specService, err := service.NewUseCase(repos, importerAdapter(importer, importLimits), service.WithOperationLog(sink))
@@ -244,6 +310,123 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	designUseCase := design.NewUseCase(uow)
 	mappingUseCase := mapping.NewUseCase(uow, mapping.WithOperationLog(sink))
 	publishUseCase := publish.NewUseCase(uow, publish.WithOperationLog(sink))
+	if v03 != nil {
+		if w := auditWriterFor(repos); w != nil {
+			// tool.published is security-critical: written inside the publish
+			// transaction and rolled back on audit failure (T-V03-14).
+			publishUseCase = publish.NewUseCase(uow, publish.WithOperationLog(sink), publish.WithAudit(w))
+		}
+	}
+
+	// 7b. v0.3 management use cases (T-V03-15). They are wired only when the
+	//     v0.3 configuration loaded; otherwise the admin API keeps its legacy
+	//     v0.2 behavior without the default-protection middleware.
+	var adminAuthUC *adminauth.UseCase
+	var rbacUC *rbac.UseCase
+	var clientAuthUC *clientauth.UseCase
+	var credentialUC *credential.UseCase
+	var policyUC *policy.UseCase
+	var ratelimitUC *ratelimit.UseCase
+	var auditReader *audit.Reader
+	var v03Hasher *argon2Hasher
+	if v03 != nil {
+		v03Hasher = &argon2Hasher{params: argon2ParamsFrom(v03)}
+		systemClock := clock.System{}
+		v03Audit := auditWriterFor(repos)
+		if v03Audit == nil {
+			return fatal(stderr, errors.New("assembly error: v0.3 audit writer is unavailable"))
+		}
+		adminVerifier, err := jwtverify.NewVerifier(v03.AdminJWT, true)
+		if err != nil {
+			return fatal(stderr, fmt.Errorf("%s: admin_jwt config is invalid", config.CodeInvalidConfig))
+		}
+		clientVerifier, err := jwtverify.NewVerifier(v03.ClientJWT, false)
+		if err != nil {
+			return fatal(stderr, fmt.Errorf("%s: client_jwt config is invalid", config.CodeInvalidConfig))
+		}
+		adminAuthUC, err = adminauth.New(adminauth.Options{
+			Repository:     repos,
+			PasswordHasher: v03Hasher,
+			Signer: adminauth.NewTokenSigner(adminauth.NewTokenSignerOption{
+				SignFunc: func(signCtx context.Context, subject string, ver int64) (adminauth.SignedToken, error) {
+					token, expiresIn, signErr := signAdminJWT(adminVerifier, v03.AdminJWTTTLSeconds, subject, ver)
+					return adminauth.SignedToken{Token: token, ExpiresIn: expiresIn}, signErr
+				},
+				VerifyFunc: func(verifyCtx context.Context, rawToken string) (ports.TokenClaims, error) {
+					return verifyAdminJWT(adminVerifier, rawToken)
+				},
+			}),
+			Limiter: adminauth.NewFailureLimiter(adminauth.FailureLimiterOptions{
+				Clock:            systemClock,
+				AccountThreshold: v03.LoginAccountFailThreshold,
+				AccountWindow:    time.Duration(v03.LoginAccountWindowSeconds) * time.Second,
+				AccountLock:      time.Duration(v03.LoginAccountLockSeconds) * time.Second,
+				IPThreshold:      v03.LoginIPFailThreshold,
+				IPWindow:         time.Duration(v03.LoginIPWindowSeconds) * time.Second,
+				IPBackoff:        time.Duration(v03.LoginIPBackoffSeconds) * time.Second,
+			}),
+			Audit:             v03Audit,
+			Clock:             systemClock,
+			AbsoluteTTL:       time.Duration(v03.SessionAbsoluteSeconds) * time.Second,
+			IdleTTL:           time.Duration(v03.SessionIdleSeconds) * time.Second,
+			SessionCookieName: v03.SessionCookieName,
+			CSRFCookieName:    v03.CSRFCookieName,
+			CSRFHeaderName:    v03.CSRFHeaderName,
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		rbacUC, err = rbac.New(rbac.Options{
+			Repository: repos, Hasher: v03Hasher, Audit: v03Audit, Clock: systemClock,
+			Sessions: sessionInvalidator{sessions: repos.AdminSessions},
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		clientAuthUC, err = clientauth.New(clientauth.Options{
+			Repository: repos,
+			JWT:        clientJWTVerifier{v: clientVerifier},
+			Limiter: clientauth.NewFailureLimiter(systemClock, v03.APIKeyFailThreshold,
+				time.Duration(v03.APIKeyFailWindowSecond)*time.Second,
+				time.Duration(v03.APIKeyFailBackoffSecs)*time.Second),
+			Audit: v03Audit, Clock: systemClock,
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		if cipher != nil {
+			credentialUC, err = credential.New(credential.Options{
+				Repository: repos, Cipher: cipher, Audit: v03Audit, Clock: systemClock,
+			})
+			if err != nil {
+				return fatal(stderr, err)
+			}
+		}
+		policyUC, err = policy.New(policy.Options{
+			Policies: repos.ToolPolicies, Roles: repos.Roles, Clients: repos.Clients,
+			Audit: v03Audit, Clock: systemClock,
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		counter := ratelimitstore.New(func() time.Time { return systemClock.Now() })
+		ratelimitUC, err = ratelimit.New(ratelimit.Options{
+			Counter: counter, Audit: v03Audit, Clock: systemClock,
+			DefaultLimit: v03.DefaultRateLimitPerMinute,
+			Window:       time.Duration(v03.RateLimitWindowSeconds) * time.Second,
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		w, err := audit.NewWriter(repos.AuditEvents, audit.Options{Redactor: redact.Containment{}, Clock: systemClock})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		auditReader, err = audit.NewReader(repos.AuditEvents, w, systemClock)
+		if err != nil {
+			return fatal(stderr, err)
+		}
+	}
 
 	// 8. Multi-server runtime (REQ-0208/0209): the shared production call
 	//    chain plus the test-workbench caller, both over the same repositories
@@ -252,9 +435,37 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return fatal(stderr, err)
 	}
+	// v0.3 runtime credential injection: only wired when the master key is
+	// available (cipher != nil). Without it, an active credential fails closed
+	// with CREDENTIAL_UNAVAILABLE rather than being silently omitted.
+	if cipher != nil {
+		credentialUseCase, err := credential.New(credential.Options{
+			Repository: repos,
+			Cipher:     cipher,
+			Audit:      auditWriterFor(repos),
+			Clock:      clock.System{},
+		})
+		if err != nil {
+			return fatal(stderr, err)
+		}
+		serverUseCase.SetCredentialResolver(credentialUseCase)
+	}
 	workbench, err := testworkbench.NewUseCase(repos, serverUseCase, ports.NoopAuthorizationPolicy{})
 	if err != nil {
 		return fatal(stderr, err)
+	}
+	// v0.3 runtime chain: policy ①-④ + rate limit ⑤ shared by the MCP
+	// transport surface and the test workbench (T-V03-17). workbenchV03Gate
+	// is nil in legacy (v0.2-only) assembly.
+	var workbenchV03Gate func(ctx context.Context, draftID, adminUserID, sourceIP, correlationID string) error
+	if ratelimitUC != nil && policyUC != nil {
+		serverUseCase.SetV03Runtime(&toolcall.V03Runtime{Policy: policyUC, RateLimit: ratelimitUC})
+		workbenchV03Gate = func(ctx context.Context, draftID, adminUserID, sourceIP, correlationID string) error {
+			return v03TestbenchGate(ctx, testbenchGateDeps{
+				Tools: repos.Tools, Servers: repos.Servers, Specs: repos.Specs, Services: repos.Services,
+				Policy: policyUC, RateLimit: ratelimitUC,
+			}, draftID, adminUserID, sourceIP, correlationID)
+		}
 	}
 
 	// 9. Transport handlers. health keeps its v0.1 contract; the MCP handler
@@ -268,19 +479,41 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return fatal(stderr, err)
 	}
-	mcpServer, err := mcp.NewMultiServerServer(router, serverUseCase, cfg.MCPMaxRequestBytes)
+	var mcpServer *mcp.Server
+	if clientAuthUC != nil {
+		// v0.3 MCP surface: HTTP-layer Client authentication, the single
+		// error contract and tools/list destructiveHint (T-V03-16).
+		mcpServer, err = mcp.NewV03MultiServerServer(router, serverUseCase, clientAuthUC, cfg.MCPMaxRequestBytes)
+	} else {
+		mcpServer, err = mcp.NewMultiServerServer(router, serverUseCase, cfg.MCPMaxRequestBytes)
+	}
 	if err != nil {
 		return fatal(stderr, err)
 	}
 	adminAPI := httpapi.NewAPI(httpapi.Dependencies{
-		Services:     specService,
-		Browsing:     browsingUseCase,
-		Servers:      serverMgmt,
-		Admin:        adminUseCase,
-		Design:       designUseCase,
-		Mapping:      mappingUseCase,
-		Publish:      publishUseCase,
-		Workbench:    workbench,
+		Services:  specService,
+		Browsing:  browsingUseCase,
+		Servers:   serverMgmt,
+		Admin:     adminUseCase,
+		Design:    designUseCase,
+		Mapping:   mappingUseCase,
+		Publish:   publishUseCase,
+		Workbench: workbench,
+		// v0.3 management surfaces: wired only when the v0.3 configuration
+		// loaded; otherwise the legacy v0.2 middleware-less behavior holds.
+		AdminAuth:          adminAuthRoutes(adminAuthUC),
+		RBAC:               rbacRoutes(rbacUC),
+		ClientAuth:         clientAuthRoutes(clientAuthUC),
+		Credentials:        credentialRoutes(credentialUC),
+		Policies:           policyRoutes(policyUC),
+		Audit:              auditRoutes(auditReader),
+		ServiceCredentials: serviceCredentialRoutes(specService),
+		Testbench: func(ctx context.Context, draftID, adminUserID, sourceIP, correlationID string) error {
+			if workbenchV03Gate == nil {
+				return nil
+			}
+			return workbenchV03Gate(ctx, draftID, adminUserID, sourceIP, correlationID)
+		},
 		BasePath:     cfg.APIBasePath,
 		MaxBodyBytes: cfg.AdminMaxRequestBytes,
 	})
@@ -339,7 +572,14 @@ func runWithOptions(ctx context.Context, args []string, stdout, stderr io.Writer
 	//     level.
 	startup, warning := buildStartupRecord(cfg, level, len(outcome.Operations), catalog.Len(), len(warnings))
 	_ = jsonWriter.Write(startup)
-	if warning != "" {
+	warningSink := platformlog.NewWarningSink(jsonWriter)
+	if !opts.skipV03 {
+		// v0.3 fixed warnings are written regardless of log_level
+		// (config-logging-v0.3.md §1, ADR-0028). The v0.2 "no auth" wording is
+		// replaced by the authentication-without-TLS wording.
+		_, _ = warningSink.EmitNonLoopback(cfg, time.Now().UTC())
+		_, _ = warningSink.EmitMigrationDefault(migrationPolicyCount, time.Now().UTC())
+	} else if warning != "" {
 		_ = jsonWriter.Write(buildWarningRecord(cfg))
 	}
 
@@ -404,6 +644,151 @@ func parseFlags(args []string, stderr io.Writer) (configPath string, exitCode in
 	return configPath, 0, true
 }
 
+// sessionInvalidator adapts the repository session revoke to
+// rbac.SessionInvalidator (T-V03-15 composition root).
+type sessionInvalidator struct{ sessions ports.AdminSessionRepository }
+
+// InvalidateAllSessions revokes every server-side session of the user.
+func (s sessionInvalidator) InvalidateAllSessions(ctx context.Context, adminUserID string) error {
+	return s.sessions.RevokeAllForUser(ctx, adminUserID)
+}
+
+// clientJWTVerifier adapts jwtverify.Verifier to clientauth.JWTVerifier.
+type clientJWTVerifier struct{ v *jwtverify.Verifier }
+
+// Verify validates a raw client JWT and maps claims to ports.TokenClaims.
+func (f clientJWTVerifier) Verify(_ context.Context, rawToken string) (ports.TokenClaims, error) {
+	claims, err := f.v.Verify(rawToken)
+	if err != nil {
+		return ports.TokenClaims{}, err
+	}
+	return ports.TokenClaims{
+		Issuer:    claims.Issuer,
+		Audience:  claims.Audience,
+		Subject:   claims.Subject,
+		KeyID:     claims.KeyID,
+		ExpiresAt: claims.ExpiresAt,
+		NotBefore: claims.NotBefore,
+	}, nil
+}
+
+// signAdminJWT signs an administrator JWT with the configured static config
+// and TTL, returning the token and the remaining seconds.
+func signAdminJWT(v *jwtverify.Verifier, ttlSeconds int, subject string, ver int64) (string, int, error) {
+	now := time.Now().UTC()
+	token, err := v.Signing(jwtverify.SigningOptions{
+		Subject:   subject,
+		Version:   ver,
+		IssuedAt:  now,
+		ExpiresAt: now.Add(time.Duration(ttlSeconds) * time.Second),
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	return token, ttlSeconds, nil
+}
+
+// verifyAdminJWT validates a raw admin JWT and maps claims to ports.TokenClaims.
+func verifyAdminJWT(v *jwtverify.Verifier, rawToken string) (ports.TokenClaims, error) {
+	claims, err := v.Verify(rawToken)
+	if err != nil {
+		return ports.TokenClaims{}, err
+	}
+	return ports.TokenClaims{
+		Issuer:    claims.Issuer,
+		Audience:  claims.Audience,
+		Subject:   claims.Subject,
+		KeyID:     claims.KeyID,
+		Version:   claims.Version,
+		ExpiresAt: claims.ExpiresAt,
+		NotBefore: claims.NotBefore,
+	}, nil
+}
+
+// adapter types for the httpapi route interfaces; nil-safe so a partially
+// wired composition root keeps the legacy v0.2 behavior.
+func adminAuthRoutes(uc *adminauth.UseCase) httpapi.AdminAuthRoutes {
+	if uc == nil {
+		return nil
+	}
+	return uc
+}
+
+func rbacRoutes(uc *rbac.UseCase) httpapi.RBACRoutes {
+	if uc == nil {
+		return nil
+	}
+	return uc
+}
+
+func clientAuthRoutes(uc *clientauth.UseCase) httpapi.ClientAuthRoutes {
+	if uc == nil {
+		return nil
+	}
+	return uc
+}
+
+func credentialRoutes(uc *credential.UseCase) httpapi.CredentialRoutes {
+	if uc == nil {
+		return nil
+	}
+	return uc
+}
+
+func policyRoutes(uc *policy.UseCase) httpapi.PolicyRoutes {
+	if uc == nil {
+		return nil
+	}
+	return uc
+}
+
+func auditRoutes(r *audit.Reader) httpapi.AuditRoutes {
+	if r == nil {
+		return nil
+	}
+	return r
+}
+
+func serviceCredentialRoutes(uc *service.UseCase) httpapi.ServiceCredentialRoutes {
+	return uc
+}
+
+// auditWriterFor builds the insert-only audit writer for v0.3 subsystems.
+func auditWriterFor(repos ports.Repositories) ports.AuditWriter {
+	w, err := audit.NewWriter(repos.AuditEvents, audit.Options{Redactor: redact.Containment{}, Clock: clock.System{}})
+	if err != nil {
+		return nil
+	}
+	return w
+}
+
+// argon2Hasher adapts platform/crypto Argon2id to ports.PasswordHasher.
+type argon2Hasher struct {
+	params platformcrypto.Argon2Params
+}
+
+// Hash derives an Argon2id encoded hash.
+func (h *argon2Hasher) Hash(_ context.Context, password string) (string, error) {
+	return platformcrypto.HashPassword(password, h.params)
+}
+
+// Verify checks a password against an Argon2id encoded hash.
+func (h *argon2Hasher) Verify(_ context.Context, encodedHash, password string) (bool, error) {
+	return platformcrypto.VerifyPassword(encodedHash, password)
+}
+
+// argon2ParamsFrom maps validated v0.3 configuration to Argon2id parameters.
+func argon2ParamsFrom(v *config.V03Config) platformcrypto.Argon2Params {
+	if v == nil {
+		return platformcrypto.DefaultArgon2Params()
+	}
+	return platformcrypto.Argon2Params{
+		MemoryKiB:   v.Argon2MemoryKiB,
+		Iterations:  v.Argon2Iterations,
+		Parallelism: v.Argon2Parallelism,
+	}
+}
+
 // buildStartupRecord assembles the startup info record. Every configuration
 // value passes through redact.Value; the empty non_loopback_warning field is
 // omitted, matching config-v0.1.md §5. The second result is the R-12 warning
@@ -436,12 +821,10 @@ func buildStartupRecord(cfg *config.Config, level platformlog.Level, operationCo
 	return record, warning
 }
 
-// buildWarningRecord assembles the R-12 warning line. It is written directly to
-// the JSON writer, so it is emitted even when log_level is "error".
-// warningMarker is the fixed enum marker of the non-loopback warning event
-// (log-fields-v0.2.md §3.3/§5): warning=NON_LOOPBACK_NO_AUTH plus the fixed
-// message text, so T-0201-7/T-0211-4 can grep the stable field value.
-const warningMarker = "NON_LOOPBACK_NO_AUTH"
+// buildWarningRecord assembles the fixed warning line for the skipV03 legacy
+// path. v0.3 uses logging.WarningSink (warnings_v03.go); the marker and text
+// are the v0.3 contract values (config-logging-v0.3.md §1/§2).
+const warningMarker = config.WarningNonLoopbackAuthNoTLS
 
 func buildWarningRecord(cfg *config.Config) map[string]any {
 	return map[string]any{
@@ -449,7 +832,7 @@ func buildWarningRecord(cfg *config.Config) map[string]any {
 		"level":          "warn",
 		"event":          startupWarningEvent,
 		"warning":        warningMarker,
-		"message":        redact.Value("message", config.NonLoopbackWarningText),
+		"message":        redact.Value("message", config.NonLoopbackAuthNoTLSWarningText),
 		"listen_address": redact.Value("listen_address", cfg.ListenAddress),
 	}
 }

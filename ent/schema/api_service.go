@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
 )
 
 // Service status values from domain-model-v0.2.md §2.
@@ -55,6 +56,18 @@ func (ApiService) Fields() []ent.Field {
 		field.Time("updated_at").
 			Default(time.Now).
 			UpdateDefault(time.Now),
+		// ActiveCredentialID references the single active Credential used by
+		// this service (domain-model-v0.3.md §3). Absent until configured.
+		field.String("active_credential_id").
+			Optional().
+			Nillable(),
+	}
+}
+
+// Indexes of the ApiService.
+func (ApiService) Indexes() []ent.Index {
+	return []ent.Index{
+		index.Fields("active_credential_id"),
 	}
 }
 

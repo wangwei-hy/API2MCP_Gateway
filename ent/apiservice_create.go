@@ -95,6 +95,20 @@ func (_c *ApiServiceCreate) SetNillableUpdatedAt(v *time.Time) *ApiServiceCreate
 	return _c
 }
 
+// SetActiveCredentialID sets the "active_credential_id" field.
+func (_c *ApiServiceCreate) SetActiveCredentialID(v string) *ApiServiceCreate {
+	_c.mutation.SetActiveCredentialID(v)
+	return _c
+}
+
+// SetNillableActiveCredentialID sets the "active_credential_id" field if the given value is not nil.
+func (_c *ApiServiceCreate) SetNillableActiveCredentialID(v *string) *ApiServiceCreate {
+	if v != nil {
+		_c.SetActiveCredentialID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *ApiServiceCreate) SetID(v string) *ApiServiceCreate {
 	_c.mutation.SetID(v)
@@ -271,6 +285,10 @@ func (_c *ApiServiceCreate) createSpec() (*ApiService, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(apiservice.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
+	}
+	if value, ok := _c.mutation.ActiveCredentialID(); ok {
+		_spec.SetField(apiservice.FieldActiveCredentialID, field.TypeString, value)
+		_node.ActiveCredentialID = &value
 	}
 	if nodes := _c.mutation.SpecVersionsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

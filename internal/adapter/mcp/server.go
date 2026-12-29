@@ -234,12 +234,24 @@ func isSupportedMethod(method string) bool {
 // mapped to contract JSON-RPC errors. GET/DELETE session management requests
 // normally have an empty body and are never rejected for that.
 func (s *Server) wrap(inner http.Handler, maxBytes int64) http.Handler {
+	return s.wrapMode(inner, maxBytes, false)
+}
+
+func (s *Server) wrapMode(inner http.Handler, maxBytes int64, v03 bool) http.Handler {
+	malformedStatus := http.StatusOK
+	malformedCode := int64(jsonrpc.CodeParseError)
+	envelopeStatus := http.StatusOK
+	if v03 {
+		malformedStatus = http.StatusBadRequest
+		malformedCode = jsonrpc.CodeInvalidRequest
+		envelopeStatus = http.StatusBadRequest
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
 			body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
 			_ = r.Body.Close()
 			if err != nil {
-				writeJSONRPCError(w, http.StatusOK, nil, jsonrpc.CodeParseError,
+				writeJSONRPCError(w, malformedStatus, nil, int(malformedCode),
 					string(domain.CategoryValidation), domain.CodeMalformedRequest,
 					malformedRequestMessage)
 				return
@@ -259,7 +271,7 @@ func (s *Server) wrap(inner http.Handler, maxBytes int64) http.Handler {
 				// management requests legitimately have no body and still go
 				// to the SDK unchanged.
 				if r.Method == http.MethodPost {
-					writeJSONRPCError(w, http.StatusOK, nil, jsonrpc.CodeParseError,
+					writeJSONRPCError(w, malformedStatus, nil, int(malformedCode),
 						string(domain.CategoryValidation), domain.CodeMalformedRequest,
 						malformedRequestMessage)
 					return
@@ -267,7 +279,7 @@ func (s *Server) wrap(inner http.Handler, maxBytes int64) http.Handler {
 			}
 			if len(body) > 0 {
 				if !json.Valid(body) {
-					writeJSONRPCError(w, http.StatusOK, nil, jsonrpc.CodeParseError,
+					writeJSONRPCError(w, malformedStatus, nil, int(malformedCode),
 						string(domain.CategoryValidation), domain.CodeMalformedRequest,
 						malformedRequestMessage)
 					return
@@ -282,7 +294,7 @@ func (s *Server) wrap(inner http.Handler, maxBytes int64) http.Handler {
 						w.WriteHeader(http.StatusAccepted)
 						return
 					}
-					writeJSONRPCError(w, http.StatusOK, envelopeErr.id, jsonrpc.CodeInvalidRequest,
+					writeJSONRPCError(w, envelopeStatus, envelopeErr.id, jsonrpc.CodeInvalidRequest,
 						string(domain.CategoryValidation), domain.CodeMalformedRequest,
 						envelopeErr.message)
 					return

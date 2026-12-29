@@ -39,6 +39,10 @@ func WriteJSON(w http.ResponseWriter, status int, payload any) {
 // an HTTP status. Unknown errors become 500 Internal/INTERNAL with a fixed
 // message so no stack trace or sensitive value leaks.
 func WriteError(w http.ResponseWriter, err error) {
+	if v, ok := w.(*v03ResponseWriter); ok {
+		writeV03Error(v.ResponseWriter, err)
+		return
+	}
 	status, body := MapError(err)
 	WriteJSON(w, status, body)
 }
@@ -62,6 +66,17 @@ func MapError(err error) (int, ErrBody) {
 	switch ge.Code {
 	case domain.CodeNotFound:
 		return http.StatusNotFound, ErrBody{Error: detail}
+	case domain.CodeAuthRequired, domain.CodeAuthInvalidCredential:
+		return http.StatusUnauthorized, ErrBody{Error: detail}
+	case domain.CodeAuthAmbiguousCredential:
+		return http.StatusBadRequest, ErrBody{Error: detail}
+	case domain.CodePasswordChangeRequired, domain.CodeForbidden, domain.CodeCSRFInvalid,
+		domain.CodeLastAdminProtected, domain.CodeSelfEscalationDenied:
+		return http.StatusForbidden, ErrBody{Error: detail}
+	case domain.CodeRateLimitExceeded:
+		return http.StatusTooManyRequests, ErrBody{Error: detail}
+	case domain.CodeCredentialUnavailable:
+		return http.StatusBadGateway, ErrBody{Error: detail}
 	case domain.CodeRequestTooLarge:
 		return http.StatusRequestEntityTooLarge, ErrBody{Error: detail}
 	case domain.CodeNameConflict, domain.CodeEndpointConflict, domain.CodeSpecVersionExists,
@@ -73,7 +88,7 @@ func MapError(err error) (int, ErrBody) {
 		return http.StatusServiceUnavailable, ErrBody{Error: detail}
 	case domain.CodeInvalidArguments, domain.CodeMalformedRequest, domain.CodeInvalidCredentialRef,
 		domain.CodeUnsupportedMapping, domain.CodePublishValidationFailed, domain.CodeInvalidSpec,
-		domain.CodeUnsupportedVersion:
+		domain.CodeUnsupportedVersion, domain.CodePolicyInvalid:
 		return http.StatusUnprocessableEntity, ErrBody{Error: detail}
 	case domain.CodeInternal:
 		return http.StatusInternalServerError, ErrBody{Error: detail}

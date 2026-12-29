@@ -6,8 +6,35 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// AdminSession is the predicate function for adminsession builders.
+type AdminSession func(*sql.Selector)
+
+// AdminUser is the predicate function for adminuser builders.
+type AdminUser func(*sql.Selector)
+
 // ApiService is the predicate function for apiservice builders.
 type ApiService func(*sql.Selector)
+
+// AuditEvent is the predicate function for auditevent builders.
+type AuditEvent func(*sql.Selector)
+
+// ClientApiKey is the predicate function for clientapikey builders.
+type ClientApiKey func(*sql.Selector)
+
+// ClientIdentity is the predicate function for clientidentity builders.
+type ClientIdentity func(*sql.Selector)
+
+// ClientJwtIdentityMapping is the predicate function for clientjwtidentitymapping builders.
+type ClientJwtIdentityMapping func(*sql.Selector)
+
+// ClientRoleBinding is the predicate function for clientrolebinding builders.
+type ClientRoleBinding func(*sql.Selector)
+
+// Credential is the predicate function for credential builders.
+type Credential func(*sql.Selector)
+
+// CredentialVersion is the predicate function for credentialversion builders.
+type CredentialVersion func(*sql.Selector)
 
 // McpServer is the predicate function for mcpserver builders.
 type McpServer func(*sql.Selector)
@@ -21,8 +48,17 @@ type OutputMapping func(*sql.Selector)
 // ParameterMapping is the predicate function for parametermapping builders.
 type ParameterMapping func(*sql.Selector)
 
+// Permission is the predicate function for permission builders.
+type Permission func(*sql.Selector)
+
 // PublishedToolVersion is the predicate function for publishedtoolversion builders.
 type PublishedToolVersion func(*sql.Selector)
+
+// Role is the predicate function for role builders.
+type Role func(*sql.Selector)
+
+// RoleBinding is the predicate function for rolebinding builders.
+type RoleBinding func(*sql.Selector)
 
 // ServerToolAssociation is the predicate function for servertoolassociation builders.
 type ServerToolAssociation func(*sql.Selector)
@@ -32,3 +68,6 @@ type SpecVersion func(*sql.Selector)
 
 // ToolDraft is the predicate function for tooldraft builders.
 type ToolDraft func(*sql.Selector)
+
+// ToolPolicy is the predicate function for toolpolicy builders.
+type ToolPolicy func(*sql.Selector)

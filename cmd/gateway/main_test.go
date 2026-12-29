@@ -3,6 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -64,6 +68,41 @@ var configEnvNames = []string{
 	"API2MCP_DB_QUERY_TIMEOUT",
 	"API2MCP_ADMIN_MAX_REQUEST_BYTES",
 	"API2MCP_MIGRATE_ON_START",
+	"API2MCP_CREDENTIAL_MASTER_KEY",
+	"API2MCP_BOOTSTRAP_ADMIN_USERNAME",
+	"API2MCP_BOOTSTRAP_ADMIN_PASSWORD",
+	"API2MCP_ADMIN_JWT_ISSUER",
+	"API2MCP_ADMIN_JWT_AUDIENCE",
+	"API2MCP_ADMIN_JWT_ALLOWED_ALGORITHMS",
+	"API2MCP_ADMIN_JWT_SIGNING_KID",
+	"API2MCP_ADMIN_JWT_KEYS_JSON",
+	"API2MCP_ADMIN_JWT_TTL_SECONDS",
+	"API2MCP_ADMIN_JWT_LEEWAY_SECONDS",
+	"API2MCP_CLIENT_JWT_ISSUER",
+	"API2MCP_CLIENT_JWT_AUDIENCE",
+	"API2MCP_CLIENT_JWT_ALLOWED_ALGORITHMS",
+	"API2MCP_CLIENT_JWT_KEYS_JSON",
+	"API2MCP_CLIENT_JWT_LEEWAY_SECONDS",
+	"API2MCP_JWT_LEEWAY_SECONDS",
+	"API2MCP_SESSION_ABSOLUTE_SECONDS",
+	"API2MCP_SESSION_IDLE_SECONDS",
+	"API2MCP_ARGON2_MEMORY_KIB",
+	"API2MCP_ARGON2_ITERATIONS",
+	"API2MCP_ARGON2_PARALLELISM",
+	"API2MCP_LOGIN_ACCOUNT_FAIL_THRESHOLD",
+	"API2MCP_LOGIN_ACCOUNT_WINDOW_SECONDS",
+	"API2MCP_LOGIN_ACCOUNT_LOCK_SECONDS",
+	"API2MCP_LOGIN_IP_FAIL_THRESHOLD",
+	"API2MCP_LOGIN_IP_WINDOW_SECONDS",
+	"API2MCP_LOGIN_IP_BACKOFF_SECONDS",
+	"API2MCP_APIKEY_FAIL_THRESHOLD",
+	"API2MCP_APIKEY_FAIL_WINDOW_SECONDS",
+	"API2MCP_APIKEY_FAIL_BACKOFF_SECONDS",
+	"API2MCP_DEFAULT_RATE_LIMIT_PER_MINUTE",
+	"API2MCP_RATE_LIMIT_WINDOW_SECONDS",
+	"API2MCP_CSRF_COOKIE_NAME",
+	"API2MCP_CSRF_HEADER_NAME",
+	"API2MCP_SESSION_COOKIE_NAME",
 }
 
 var configurationFieldNames = []string{
@@ -122,6 +161,50 @@ func clearConfigEnv(t *testing.T) {
 			t.Cleanup(func() { _ = os.Unsetenv(name) })
 		}
 		_ = os.Unsetenv(name)
+	}
+}
+
+// setV03StartupEnv provides the v0.3 required material (config-logging-v0.3
+// §1) so startup reaches the behaviour under test instead of failing the
+// fail-closed configuration gate.
+func setV03StartupEnv(t *testing.T) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatalf("MarshalPKIXPublicKey: %v", err)
+	}
+	adminKeys, _ := json.Marshal(map[string]map[string]string{
+		"admin-sign-1": {
+			"key_type": config.KeyTypeHMACSecret,
+			"material": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32)),
+		},
+	})
+	clientKeys, _ := json.Marshal(map[string]map[string]string{
+		"client-rsa-1": {
+			"key_type": config.KeyTypeRSAPublic,
+			"material": base64.StdEncoding.EncodeToString(der),
+		},
+	})
+	values := map[string]string{
+		config.EnvCredentialMasterKey:    base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x2a}, 32)),
+		config.EnvBootstrapAdminUsername: "test-admin",
+		config.EnvBootstrapAdminPassword: "Test-Password-123!",
+		config.EnvAdminJWTIssuer:         "api2mcp-admin",
+		config.EnvAdminJWTAudience:       "api2mcp-admin-api",
+		config.EnvAdminJWTAlgorithms:     "HS256",
+		config.EnvAdminJWTSigningKID:     "admin-sign-1",
+		config.EnvAdminJWTKeysJSON:       string(adminKeys),
+		config.EnvClientJWTIssuer:        "api2mcp-client",
+		config.EnvClientJWTAudience:      "api2mcp-mcp",
+		config.EnvClientJWTAlgorithms:    "RS256",
+		config.EnvClientJWTKeysJSON:      string(clientKeys),
+	}
+	for name, value := range values {
+		t.Setenv(name, value)
 	}
 }
 
@@ -290,6 +373,7 @@ func firstJSONRecord(t *testing.T, output string) map[string]any {
 // SECRET_* sentinel.
 func TestInvalidConfigurationFailsFast(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 
 	cases := []struct {
 		name       string
@@ -362,6 +446,7 @@ func TestEnvironmentOnlyConfigurationFailsFast(t *testing.T) {
 // cancellation.
 func TestRunStartsAndServesHealth(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 	configPath := writeConfig(t, "127.0.0.1:0", "http://127.0.0.1:9", petstorePath(t), "/mcp", "/healthz")
 
 	stdout, stderr, addr, stop := startGateway(t, configPath)
@@ -427,6 +512,7 @@ func TestRunStartsAndServesHealth(t *testing.T) {
 // log_level.
 func TestNonLoopbackWarning(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 	configPath := writeConfig(t, "0.0.0.0:0", "http://127.0.0.1:9", petstorePath(t), "/mcp", "/healthz")
 
 	stdout, _, _, stop := startGateway(t, configPath)
@@ -453,16 +539,16 @@ func TestNonLoopbackWarning(t *testing.T) {
 	if warning["level"] != "warn" {
 		t.Errorf("warning level = %v, want warn", warning["level"])
 	}
-	// log-fields-v0.2.md §3.3/§5: warning carries the fixed enum marker and the
-	// fixed message text as separate fields.
-	if warning["warning"] != "NON_LOOPBACK_NO_AUTH" {
-		t.Errorf("warning marker = %v, want NON_LOOPBACK_NO_AUTH", warning["warning"])
+	// config-logging-v0.3.md §1/§2: warning carries the frozen v0.3 marker and
+	// the fixed message text as separate fields.
+	if warning["warning"] != config.WarningNonLoopbackAuthNoTLS {
+		t.Errorf("warning marker = %v, want %s", warning["warning"], config.WarningNonLoopbackAuthNoTLS)
 	}
 	if warning["message"] != config.NonLoopbackWarningText {
 		t.Errorf("warning message = %v, want %q", warning["message"], config.NonLoopbackWarningText)
 	}
-	if _, present := warning["listen_address"]; !present {
-		t.Errorf("warning record missing listen_address")
+	if warning["filterable"] != false {
+		t.Errorf("warning record filterable = %v, want false", warning["filterable"])
 	}
 
 	if code := stop(); code != 0 {
@@ -474,6 +560,7 @@ func TestNonLoopbackWarning(t *testing.T) {
 // v0.2 warning is emitted even when log_level is "error".
 func TestNonLoopbackWarningIgnoresLogLevel(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 	configPath := writeConfig(t, "0.0.0.0:0", "http://127.0.0.1:9", petstorePath(t), "/mcp", "/healthz")
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
@@ -492,11 +579,11 @@ func TestNonLoopbackWarningIgnoresLogLevel(t *testing.T) {
 	if !strings.Contains(output, `"event":"`+startupWarningEvent+`"`) {
 		t.Fatalf("missing startup_warning record with log_level=error: %q", output)
 	}
-	if !strings.Contains(output, `"warning":"NON_LOOPBACK_NO_AUTH"`) {
-		t.Fatalf("warning record missing the NON_LOOPBACK_NO_AUTH marker with log_level=error: %q", output)
+	if !strings.Contains(output, `"warning":"`+config.WarningNonLoopbackAuthNoTLS+`"`) {
+		t.Fatalf("warning record missing the %s marker with log_level=error: %q", config.WarningNonLoopbackAuthNoTLS, output)
 	}
-	if !strings.Contains(output, config.NonLoopbackWarningText) {
-		t.Fatalf("warning record does not contain the v0.2 contract text: %q", output)
+	if !strings.Contains(output, config.NonLoopbackAuthNoTLSWarningText) {
+		t.Fatalf("warning record does not contain the v0.3 contract text: %q", output)
 	}
 	if code := stop(); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
@@ -508,6 +595,7 @@ func TestNonLoopbackWarningIgnoresLogLevel(t *testing.T) {
 // INVALID_CONFIG naming the field and never leaking a value.
 func TestMissingDatabaseURLFailsFast(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 	t.Setenv("API2MCP_UPSTREAM_BASE_URL", "http://127.0.0.1:9")
 	t.Setenv("API2MCP_SPEC_FILE_PATH", petstorePath(t))
 
@@ -533,6 +621,7 @@ func TestMissingDatabaseURLFailsFast(t *testing.T) {
 // and logs the sanitized base URL.
 func TestStartupLogRedactsCredentials(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 	configPath := rewriteFixture(t, "with-credentials.yaml", "127.0.0.1:0", petstorePath(t))
 
 	stdout, stderr, _, stop := startGateway(t, configPath)
@@ -594,6 +683,7 @@ func TestStartupLogRedactsCredentials(t *testing.T) {
 // with a locatable message and never panics.
 func TestListenAddressInUse(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -630,6 +720,7 @@ func TestListenAddressInUse(t *testing.T) {
 // http.ServeMux.
 func TestDuplicateEndpointsFailAssembly(t *testing.T) {
 	clearConfigEnv(t)
+	setV03StartupEnv(t)
 	configPath := writeConfig(t, "127.0.0.1:0", "http://127.0.0.1:9", petstorePath(t), "/same", "/same")
 
 	stdout, stderr := &lockedBuffer{}, &lockedBuffer{}

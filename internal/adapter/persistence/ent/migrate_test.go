@@ -21,7 +21,7 @@ func TestSchemaTablesAndColumns(t *testing.T) {
 	want := map[string][]string{
 		"api_services": {
 			"id", "name", "description", "tags", "base_url", "status",
-			"created_at", "updated_at",
+			"created_at", "updated_at", "active_credential_id",
 		},
 		"spec_versions": {
 			"id", "service_id", "version", "raw_spec", "sha256", "title",
@@ -53,6 +53,54 @@ func TestSchemaTablesAndColumns(t *testing.T) {
 		},
 		"server_tool_associations": {
 			"id", "server_id", "tool_id", "tool_name", "created_at",
+		},
+		"admin_users": {
+			"id", "username", "password_hash", "status", "must_change_password",
+			"auth_version", "failed_login_count", "locked_until", "created_at", "updated_at",
+		},
+		"admin_sessions": {
+			"id", "admin_user_id", "token_hash", "csrf_token_hash",
+			"absolute_expires_at", "last_seen_at", "idle_expires_at", "revoked", "created_at",
+		},
+		"roles": {
+			"id", "name", "builtin", "description", "permissions", "created_at", "updated_at",
+		},
+		"permissions": {
+			"id", "key", "description",
+		},
+		"role_bindings": {
+			"id", "user_id", "role_id", "created_at",
+		},
+		"clients": {
+			"id", "name", "status", "created_at", "updated_at",
+		},
+		"client_role_bindings": {
+			"id", "client_id", "role_id", "created_at",
+		},
+		"client_api_keys": {
+			"id", "client_id", "name", "prefix", "last4", "key_hash", "status",
+			"expires_at", "rotation", "failed_count", "backoff_until", "created_at",
+		},
+		"client_jwt_identity_mappings": {
+			"id", "issuer", "subject", "client_id", "config_name", "created_at", "updated_at",
+		},
+		"tool_policies": {
+			"id", "tool_id", "risk_level", "allow_roles", "allow_client_ids",
+			"deny_client_ids", "allow_all_authenticated", "rate_limit_per_minute",
+			"confirmation_required", "policy_version", "source", "updated_at",
+		},
+		"credentials": {
+			"id", "name", "type", "header_name", "status", "active_version",
+			"created_at", "updated_at", "last_used_at",
+		},
+		"credential_versions": {
+			"id", "credential_id", "version", "ciphertext", "nonce", "created_at",
+		},
+		"audit_events": {
+			"audit_id", "occurred_at", "actor_type", "actor_id", "action",
+			"resource_type", "resource_id", "outcome", "reason_code", "policy_version",
+			"confirmation_required", "test", "user_identity", "source_ip", "user_agent",
+			"correlation_id", "details",
 		},
 	}
 
@@ -103,15 +151,28 @@ func TestSingleToolStatusAndSnapshotContentOnly(t *testing.T) {
 // FK columns unexpectedly.
 func TestUniqueConstraints(t *testing.T) {
 	wantIndexes := map[string][][]string{
-		"spec_versions":            {{"service_id", "version"}},
-		"tool_drafts":              {{"target_server_id", "name"}},
-		"published_tool_versions":  {{"tool_id", "version"}},
-		"server_tool_associations": {{"server_id", "tool_id"}, {"server_id", "tool_name"}},
-		"api_services":             {},
-		"operations":               {},
-		"parameter_mappings":       {},
-		"output_mappings":          {},
-		"mcp_servers":              {},
+		"spec_versions":                {{"service_id", "version"}},
+		"tool_drafts":                  {{"target_server_id", "name"}},
+		"published_tool_versions":      {{"tool_id", "version"}},
+		"server_tool_associations":     {{"server_id", "tool_id"}, {"server_id", "tool_name"}},
+		"api_services":                 {},
+		"operations":                   {},
+		"parameter_mappings":           {},
+		"output_mappings":              {},
+		"mcp_servers":                  {},
+		"admin_users":                  {{"username"}},
+		"admin_sessions":               {{"token_hash"}},
+		"roles":                        {{"name"}},
+		"permissions":                  {{"key"}},
+		"role_bindings":                {{"user_id", "role_id"}},
+		"clients":                      {},
+		"client_role_bindings":         {{"client_id", "role_id"}},
+		"client_api_keys":              {{"key_hash"}},
+		"client_jwt_identity_mappings": {{"issuer", "subject"}},
+		"tool_policies":                {{"tool_id"}},
+		"credentials":                  {},
+		"credential_versions":          {{"credential_id", "version"}},
+		"audit_events":                 {},
 	}
 
 	tables := tableMap()
@@ -138,6 +199,26 @@ func TestUniqueConstraints(t *testing.T) {
 		col := columnByName(servers, colName)
 		if col == nil || !col.Unique {
 			t.Fatalf("mcp_servers.%s must be unique", colName)
+		}
+	}
+}
+
+// TestSchemaTablesAndColumnsV03 verifies the v0.3 tables are present, that the
+// removed AdminJwtConfig table is absent, and that no tenant/project columns
+// were introduced (REQ-0305 isolation is deferred).
+func TestSchemaTablesAndColumnsV03(t *testing.T) {
+	tables := tableMap()
+	for _, forbidden := range []string{"admin_jwt_config", "admin_jwt_configs"} {
+		if _, ok := tables[forbidden]; ok {
+			t.Fatalf("table %q must not exist (V3A-01 removes AdminJwtConfig)", forbidden)
+		}
+	}
+	for name, tbl := range tables {
+		for _, col := range tbl.Columns {
+			switch col.Name {
+			case "tenant_id", "project_id", "tenant", "project":
+				t.Fatalf("%s must not have isolation column %q in v0.3 (REQ-0305)", name, col.Name)
+			}
 		}
 	}
 }
@@ -278,6 +359,121 @@ func TestSchemaValidatorsAndImmutability(t *testing.T) {
 		if len(d.Validators) == 0 {
 			t.Fatal("tool_name must be validated as non-empty")
 		}
+	})
+}
+
+// TestSchemaV03ValidatorsAndImmutability checks the field-level invariants of
+// the v0.3 schemas (domain-model-v0.3.md §2/§3, policy-v0.3.md §2).
+func TestSchemaV03ValidatorsAndImmutability(t *testing.T) {
+	t.Run("AdminJwtConfigNotPresent", func(t *testing.T) {
+		for _, tbl := range entmigrate.Tables {
+			if strings.Contains(strings.ToLower(tbl.Name), "admin_jwt") {
+				t.Fatalf("unexpected table %q", tbl.Name)
+			}
+		}
+	})
+
+	t.Run("ApiServiceActiveCredentialID", func(t *testing.T) {
+		d := entField(t, (entschema.ApiService{}).Fields(), "active_credential_id")
+		if !d.Optional || !d.Nillable {
+			t.Fatal("api_services.active_credential_id must be optional and nillable")
+		}
+	})
+
+	t.Run("AdminUserStatus", func(t *testing.T) {
+		fields := (entschema.AdminUser{}).Fields()
+		d := entField(t, fields, "status")
+		assertStringValidation(t, d, []string{"active", "disabled"}, []string{"Active", "", "locked"})
+		av := entField(t, fields, "auth_version")
+		runIntValidators(t, av, 1)
+		if err := firstInt64ValidatorError(av, 0); err == nil {
+			t.Fatal("auth_version=0 should be rejected")
+		}
+		if !entField(t, fields, "id").Immutable {
+			t.Fatal("admin_users.id must be immutable")
+		}
+	})
+
+	t.Run("PermissionInsertOnly", func(t *testing.T) {
+		for _, f := range (entschema.Permission{}).Fields() {
+			if !f.Descriptor().Immutable {
+				t.Fatalf("permissions.%s must be immutable", f.Descriptor().Name)
+			}
+		}
+	})
+
+	t.Run("CredentialTypeImmutable", func(t *testing.T) {
+		fields := (entschema.Credential{}).Fields()
+		d := entField(t, fields, "type")
+		if !d.Immutable {
+			t.Fatal("credentials.type must be immutable")
+		}
+		assertStringValidation(t, d, []string{"api_key", "basic", "bearer"}, []string{"oauth", "", "Bearer"})
+		assertStringValidation(t, entField(t, fields, "status"),
+			[]string{"active", "disabled"}, []string{"Active", "", "expired"})
+	})
+
+	t.Run("CredentialVersionInsertOnly", func(t *testing.T) {
+		for _, f := range (entschema.CredentialVersion{}).Fields() {
+			if !f.Descriptor().Immutable {
+				t.Fatalf("credential_versions.%s must be immutable", f.Descriptor().Name)
+			}
+		}
+	})
+
+	t.Run("ToolPolicyFields", func(t *testing.T) {
+		fields := (entschema.ToolPolicy{}).Fields()
+		assertStringValidation(t, entField(t, fields, "risk_level"),
+			[]string{"unclassified", "Low", "Medium", "High", "Critical"},
+			[]string{"low", "HIGH", "", "Unknown"})
+		assertStringValidation(t, entField(t, fields, "source"),
+			[]string{"admin", "migration"}, []string{"system", "", "Admin"})
+		rl := entField(t, fields, "rate_limit_per_minute")
+		runIntValidators(t, rl, 0)
+		runIntValidators(t, rl, 10000)
+		if err := firstIntValidatorError(rl, 10001); err == nil {
+			t.Fatal("rate_limit_per_minute=10001 should be rejected")
+		}
+		if err := firstIntValidatorError(rl, -1); err == nil {
+			t.Fatal("rate_limit_per_minute=-1 should be rejected")
+		}
+	})
+
+	t.Run("ClientJwtIdentityMappingConfigName", func(t *testing.T) {
+		d := entField(t, (entschema.ClientJwtIdentityMapping{}).Fields(), "config_name")
+		if d.Default != entschema.DefaultClientJWTConfigName {
+			t.Fatalf("config_name default = %v, want %q", d.Default, entschema.DefaultClientJWTConfigName)
+		}
+		assertStringValidation(t, d,
+			[]string{"default", "corp", "corp:a-b_1"},
+			[]string{"admin", "admintest", "Corp", "", "-bad", strings.Repeat("a", 65)},
+		)
+	})
+
+	t.Run("AuditEventInsertOnly", func(t *testing.T) {
+		for _, f := range (entschema.AuditEvent{}).Fields() {
+			if !f.Descriptor().Immutable {
+				t.Fatalf("audit_events.%s must be immutable", f.Descriptor().Name)
+			}
+		}
+		fields := (entschema.AuditEvent{}).Fields()
+		assertStringValidation(t, entField(t, fields, "actor_type"),
+			[]string{"admin_user", "client", "system", "anonymous"},
+			[]string{"user", "", "Admin"})
+		assertStringValidation(t, entField(t, fields, "outcome"),
+			[]string{"success", "denied", "failure"},
+			[]string{"ok", "", "Success"})
+		ua := entField(t, fields, "user_agent")
+		assertStringValidation(t, ua, []string{"", strings.Repeat("a", 256)}, []string{strings.Repeat("a", 257)})
+	})
+
+	t.Run("ClientApiKeyHashImmutable", func(t *testing.T) {
+		fields := (entschema.ClientApiKey{}).Fields()
+		if !entField(t, fields, "key_hash").Immutable {
+			t.Fatal("client_api_keys.key_hash must be immutable")
+		}
+		assertStringValidation(t, entField(t, fields, "status"),
+			[]string{"active", "disabled"}, []string{"rotated", "", "Active"})
 	})
 }
 
@@ -423,6 +619,19 @@ func assertStringValidation(t *testing.T, d *field.Descriptor, valid, invalid []
 func firstIntValidatorError(d *field.Descriptor, value int) error {
 	for _, v := range d.Validators {
 		fn, ok := v.(func(int) error)
+		if !ok {
+			continue
+		}
+		if err := fn(value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func firstInt64ValidatorError(d *field.Descriptor, value int64) error {
+	for _, v := range d.Validators {
+		fn, ok := v.(func(int64) error)
 		if !ok {
 			continue
 		}

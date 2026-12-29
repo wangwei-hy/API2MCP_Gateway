@@ -12,15 +12,28 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/api2mcp/gateway/ent/adminsession"
+	"github.com/api2mcp/gateway/ent/adminuser"
 	"github.com/api2mcp/gateway/ent/apiservice"
+	"github.com/api2mcp/gateway/ent/auditevent"
+	"github.com/api2mcp/gateway/ent/clientapikey"
+	"github.com/api2mcp/gateway/ent/clientidentity"
+	"github.com/api2mcp/gateway/ent/clientjwtidentitymapping"
+	"github.com/api2mcp/gateway/ent/clientrolebinding"
+	"github.com/api2mcp/gateway/ent/credential"
+	"github.com/api2mcp/gateway/ent/credentialversion"
 	"github.com/api2mcp/gateway/ent/mcpserver"
 	"github.com/api2mcp/gateway/ent/operation"
 	"github.com/api2mcp/gateway/ent/outputmapping"
 	"github.com/api2mcp/gateway/ent/parametermapping"
+	"github.com/api2mcp/gateway/ent/permission"
 	"github.com/api2mcp/gateway/ent/publishedtoolversion"
+	"github.com/api2mcp/gateway/ent/role"
+	"github.com/api2mcp/gateway/ent/rolebinding"
 	"github.com/api2mcp/gateway/ent/servertoolassociation"
 	"github.com/api2mcp/gateway/ent/specversion"
 	"github.com/api2mcp/gateway/ent/tooldraft"
+	"github.com/api2mcp/gateway/ent/toolpolicy"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -81,15 +94,28 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			apiservice.Table:            apiservice.ValidColumn,
-			mcpserver.Table:             mcpserver.ValidColumn,
-			operation.Table:             operation.ValidColumn,
-			outputmapping.Table:         outputmapping.ValidColumn,
-			parametermapping.Table:      parametermapping.ValidColumn,
-			publishedtoolversion.Table:  publishedtoolversion.ValidColumn,
-			servertoolassociation.Table: servertoolassociation.ValidColumn,
-			specversion.Table:           specversion.ValidColumn,
-			tooldraft.Table:             tooldraft.ValidColumn,
+			adminsession.Table:             adminsession.ValidColumn,
+			adminuser.Table:                adminuser.ValidColumn,
+			apiservice.Table:               apiservice.ValidColumn,
+			auditevent.Table:               auditevent.ValidColumn,
+			clientapikey.Table:             clientapikey.ValidColumn,
+			clientidentity.Table:           clientidentity.ValidColumn,
+			clientjwtidentitymapping.Table: clientjwtidentitymapping.ValidColumn,
+			clientrolebinding.Table:        clientrolebinding.ValidColumn,
+			credential.Table:               credential.ValidColumn,
+			credentialversion.Table:        credentialversion.ValidColumn,
+			mcpserver.Table:                mcpserver.ValidColumn,
+			operation.Table:                operation.ValidColumn,
+			outputmapping.Table:            outputmapping.ValidColumn,
+			parametermapping.Table:         parametermapping.ValidColumn,
+			permission.Table:               permission.ValidColumn,
+			publishedtoolversion.Table:     publishedtoolversion.ValidColumn,
+			role.Table:                     role.ValidColumn,
+			rolebinding.Table:              rolebinding.ValidColumn,
+			servertoolassociation.Table:    servertoolassociation.ValidColumn,
+			specversion.Table:              specversion.ValidColumn,
+			tooldraft.Table:                tooldraft.ValidColumn,
+			toolpolicy.Table:               toolpolicy.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

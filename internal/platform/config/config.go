@@ -46,9 +46,9 @@ const (
 	DefaultMigrateOnStart                 = true
 )
 
-// NonLoopbackWarningText is emitted for a non-loopback listen address
-// (config-v0.2.md §4, ADR-0017, F-06). v0.2 has no authentication.
-const NonLoopbackWarningText = "v0.2 无认证，不得暴露不可信网络"
+// NonLoopbackWarningText is the effective-log non-loopback warning value.
+// v0.3 replaces the v0.2 "no auth" wording (ADR-0028).
+const NonLoopbackWarningText = NonLoopbackAuthNoTLSWarningText
 
 // EnvPrefix is prepended to the upper-case configuration field name to form
 // the environment variable that overrides the file value.

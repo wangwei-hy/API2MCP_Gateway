@@ -36,6 +36,21 @@ type dbClient struct {
 	publishedToolVersion *generated.PublishedToolVersionClient
 	mcpServer            *generated.McpServerClient
 	association          *generated.ServerToolAssociationClient
+	auditEvent           *generated.AuditEventClient
+
+	// v0.3 entity clients (T-V03-08/T-V03-10/T-V03-11).
+	adminUser         *generated.AdminUserClient
+	adminSession      *generated.AdminSessionClient
+	role              *generated.RoleClient
+	permission        *generated.PermissionClient
+	roleBinding       *generated.RoleBindingClient
+	clientIdentity    *generated.ClientIdentityClient
+	clientRoleBinding *generated.ClientRoleBindingClient
+	clientAPIKey      *generated.ClientApiKeyClient
+	clientJWTMapping  *generated.ClientJwtIdentityMappingClient
+	toolPolicy        *generated.ToolPolicyClient
+	credential        *generated.CredentialClient
+	credentialVersion *generated.CredentialVersionClient
 }
 
 func dbClientFromGenerated(client *generated.Client) dbClient {
@@ -52,6 +67,19 @@ func dbClientFromGenerated(client *generated.Client) dbClient {
 		publishedToolVersion: client.PublishedToolVersion,
 		mcpServer:            client.McpServer,
 		association:          client.ServerToolAssociation,
+		auditEvent:           client.AuditEvent,
+		adminUser:            client.AdminUser,
+		adminSession:         client.AdminSession,
+		role:                 client.Role,
+		permission:           client.Permission,
+		roleBinding:          client.RoleBinding,
+		clientIdentity:       client.ClientIdentity,
+		clientRoleBinding:    client.ClientRoleBinding,
+		clientAPIKey:         client.ClientApiKey,
+		clientJWTMapping:     client.ClientJwtIdentityMapping,
+		toolPolicy:           client.ToolPolicy,
+		credential:           client.Credential,
+		credentialVersion:    client.CredentialVersion,
 	}
 }
 
@@ -61,7 +89,18 @@ func dbClientFromGenerated(client *generated.Client) dbClient {
 func (db dbClient) err() error {
 	if db.apiService == nil || db.specVersion == nil || db.operation == nil ||
 		db.toolDraft == nil || db.parameterMapping == nil || db.outputMapping == nil ||
-		db.publishedToolVersion == nil || db.mcpServer == nil || db.association == nil {
+		db.publishedToolVersion == nil || db.mcpServer == nil || db.association == nil ||
+		db.auditEvent == nil {
+		return newDatabaseUnavailableError()
+	}
+	return nil
+}
+
+// auditErr reports whether the audit repository client was configured. Audit
+// is an insert-only concern, so it is checked separately from err() (which is
+// shared by the v0.2 repository bundle).
+func (db dbClient) auditErr() error {
+	if db.auditEvent == nil {
 		return newDatabaseUnavailableError()
 	}
 	return nil
@@ -75,13 +114,22 @@ func NewRepositories(client *generated.Client) ports.Repositories {
 
 func repositoriesFromDB(db dbClient) ports.Repositories {
 	return ports.Repositories{
-		Services:          &apiServiceRepository{db: db},
-		Specs:             &specVersionRepository{db: db},
-		Operations:        &operationRepository{db: db},
-		Tools:             &toolRepository{db: db},
-		ParameterMappings: &parameterMappingRepository{db: db},
-		OutputMappings:    &outputMappingRepository{db: db},
-		Servers:           &mcpServerRepository{db: db},
+		Services:              &apiServiceRepository{db: db},
+		Specs:                 &specVersionRepository{db: db},
+		Operations:            &operationRepository{db: db},
+		Tools:                 &toolRepository{db: db},
+		ParameterMappings:     &parameterMappingRepository{db: db},
+		OutputMappings:        &outputMappingRepository{db: db},
+		Servers:               &mcpServerRepository{db: db},
+		AuditEvents:           &auditEventRepository{db: db},
+		AdminUsers:            &adminUserRepository{db: db},
+		AdminSessions:         &adminSessionRepository{db: db},
+		Roles:                 &roleRepository{db: db},
+		Clients:               &clientRepository{db: db},
+		ClientAPIKeys:         &clientApiKeyRepository{db: db},
+		ClientJWTIdentityMaps: &clientJwtIdentityMappingRepository{db: db},
+		ToolPolicies:          &toolPolicyRepository{db: db},
+		Credentials:           &credentialRepository{db: db},
 	}
 }
 

@@ -13,6 +13,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/api2mcp/gateway/internal/domain"
 )
@@ -67,6 +68,22 @@ type ExecutionRequest struct {
 	QueryBindings  []domain.PropertyBinding
 	HeaderBindings []domain.PropertyBinding
 	BodyBindings   []domain.PropertyBinding
+
+	// Credential is the resolved upstream credential to inject for this
+	// request, already decrypted and rendered as a header name/value by
+	// application/credential (T-V03-11). It is nil when the owning Service has
+	// no active credential, in which case nothing is injected.
+	Credential *CredentialInjection
+}
+
+// CredentialInjection is one resolved upstream credential. HeaderValue is the
+// full header value (for example "Bearer <token>" or the raw API key) and is
+// never logged, audited or returned to a client.
+type CredentialInjection struct {
+	HeaderName   string
+	HeaderValue  string
+	CredentialID string
+	Version      int64
 }
 
 // ExecutionResult is the outcome of one upstream call. Its fields map
@@ -279,8 +296,8 @@ type OutputMappingRepository interface {
 	Replace(ctx context.Context, draftID string, ms []domain.OutputMapping) error
 }
 
-// Repositories bundles the v0.2 repository ports. A UnitOfWork supplies a
-// bundle whose operations all share one transaction.
+// Repositories bundles the v0.2 and v0.3 repository ports. A UnitOfWork
+// supplies a bundle whose operations all share one transaction.
 type Repositories struct {
 	Services          ApiServiceRepository
 	Specs             SpecVersionRepository
@@ -289,6 +306,17 @@ type Repositories struct {
 	ParameterMappings ParameterMappingRepository
 	OutputMappings    OutputMappingRepository
 	Servers           McpServerRepository
+
+	// v0.3 (T-V03-04).
+	AdminUsers            AdminUserRepository
+	AdminSessions         AdminSessionRepository
+	Roles                 RoleRepository
+	Clients               ClientRepository
+	ClientAPIKeys         ClientApiKeyRepository
+	ClientJWTIdentityMaps ClientJwtIdentityMappingRepository
+	ToolPolicies          ToolPolicyRepository
+	Credentials           CredentialRepository
+	AuditEvents           AuditEventRepository
 }
 
 // UnitOfWork defines the transaction boundary. A failed fn rolls back every
@@ -304,6 +332,305 @@ type UnitOfWork interface {
 // outside a transaction; nil means the unit of work only supports Within.
 type RepositoryProvider interface {
 	Repos() Repositories
+}
+
+// ---------------------------------------------------------------------------
+// v0.3 repository ports (T-V03-04). Every method takes context.Context as its
+// first parameter and uses only domain and standard-library types. Repositories
+// execute queries and writes only; authorization, audit and business
+// invariants are enforced by the application layer. Tenant isolation is
+// deferred to v0.8 (REQ-0305): no tenant filter is accepted here.
+// ---------------------------------------------------------------------------
+
+// AdminUserRepository persists administrator accounts (REQ-0301).
+type AdminUserRepository interface {
+	// Create inserts a new admin user. PasswordHash must already be an
+	// Argon2id encoded hash.
+	Create(ctx context.Context, u *domain.AdminUser) error
+	Get(ctx context.Context, id string) (*domain.AdminUser, error)
+	GetByUsername(ctx context.Context, username string) (*domain.AdminUser, error)
+	List(ctx context.Context, p Page) ([]domain.AdminUser, int, error)
+	// Update persists mutable fields (password hash, status, ver, lock state).
+	// The username is never changed by this method.
+	Update(ctx context.Context, u *domain.AdminUser) error
+	Delete(ctx context.Context, id string) error
+	// CountActiveAdministrators returns how many enabled users hold the
+	// Administrator role; it backs last-administrator protection.
+	CountActiveAdministrators(ctx context.Context) (int, error)
+}
+
+// AdminSessionRepository persists server-side administrator sessions
+// (REQ-0301). Tokens are stored as hashes only.
+type AdminSessionRepository interface {
+	Create(ctx context.Context, s *domain.AdminSession) error
+	GetByTokenHash(ctx context.Context, tokenHash string) (*domain.AdminSession, error)
+	ListByUser(ctx context.Context, adminUserID string) ([]domain.AdminSession, error)
+	// Touch updates last_seen_at and idle_expires_at for liveness tracking.
+	Touch(ctx context.Context, id string, lastSeen, idleExpires time.Time) error
+	// Revoke marks one session revoked.
+	Revoke(ctx context.Context, id string) error
+	// RevokeAllForUser revokes every session of a user (password change,
+	// disable, delete, explicit JWT revocation).
+	RevokeAllForUser(ctx context.Context, adminUserID string) error
+	DeleteExpired(ctx context.Context, before time.Time) error
+}
+
+// RoleRepository persists role metadata and permission dictionaries
+// (REQ-0304). Builtin roles are read-only; Permission rows are insert-only.
+type RoleRepository interface {
+	Create(ctx context.Context, r *domain.Role) error
+	Get(ctx context.Context, id string) (*domain.Role, error)
+	GetByName(ctx context.Context, name string) (*domain.Role, error)
+	List(ctx context.Context) ([]domain.Role, error)
+	// UpdatePermissionSet replaces a custom role's permission keys. Builtin
+	// roles must be rejected by the application layer before this call.
+	UpdatePermissionSet(ctx context.Context, roleID string, permissions []string) error
+	Delete(ctx context.Context, id string) error
+	// PermissionKeys returns the immutable 24-key permission dictionary.
+	PermissionKeys(ctx context.Context) ([]string, error)
+	// RolesForUser returns the role IDs bound to an administrator.
+	RolesForUser(ctx context.Context, adminUserID string) ([]string, error)
+	// BindRole / UnbindRole mutate RoleBinding rows (insert/delete only).
+	BindRole(ctx context.Context, binding *domain.RoleBinding) error
+	UnbindRole(ctx context.Context, adminUserID, roleID string) error
+}
+
+// ClientRepository persists stable runtime subjects (REQ-0302), including
+// their role bindings.
+type ClientRepository interface {
+	Create(ctx context.Context, c *domain.Client) error
+	Get(ctx context.Context, id string) (*domain.Client, error)
+	List(ctx context.Context, p Page) ([]domain.Client, int, error)
+	Update(ctx context.Context, c *domain.Client) error
+	Delete(ctx context.Context, id string) error
+	// RolesForClient returns the role IDs bound to a client.
+	RolesForClient(ctx context.Context, clientID string) ([]string, error)
+	// BindRole / UnbindRole mutate ClientRoleBinding rows (insert/delete only).
+	BindRole(ctx context.Context, binding *domain.ClientRoleBinding) error
+	UnbindRole(ctx context.Context, clientID, roleID string) error
+}
+
+// ClientApiKeyRepository persists API Key hashes and lifecycle state
+// (REQ-0302). The plaintext key is never accepted by this port.
+type ClientApiKeyRepository interface {
+	Create(ctx context.Context, k *domain.ClientApiKey) error
+	Get(ctx context.Context, id string) (*domain.ClientApiKey, error)
+	GetByKeyHash(ctx context.Context, keyHash string) (*domain.ClientApiKey, error)
+	ListByClient(ctx context.Context, clientID string) ([]domain.ClientApiKey, error)
+	// UpdateStatus / RecordFailure persist mutable counters and state.
+	UpdateStatus(ctx context.Context, k *domain.ClientApiKey) error
+	// FindPrefixes lists keys sharing a display prefix, used for IP/prefix
+	// failure throttling.
+	FindPrefixes(ctx context.Context, prefix string) ([]domain.ClientApiKey, error)
+	Delete(ctx context.Context, id string) error
+}
+
+// ClientJwtIdentityMappingRepository persists the (issuer, subject) →
+// client_id mappings (REQ-0302).
+type ClientJwtIdentityMappingRepository interface {
+	Create(ctx context.Context, m *domain.ClientJwtIdentityMapping) error
+	Get(ctx context.Context, id string) (*domain.ClientJwtIdentityMapping, error)
+	GetBySubject(ctx context.Context, issuer, subject string) (*domain.ClientJwtIdentityMapping, error)
+	List(ctx context.Context, p Page) ([]domain.ClientJwtIdentityMapping, int, error)
+	ListByClient(ctx context.Context, clientID string) ([]domain.ClientJwtIdentityMapping, error)
+	Update(ctx context.Context, m *domain.ClientJwtIdentityMapping) error
+	Delete(ctx context.Context, id string) error
+}
+
+// ToolPolicyRepository persists the single ToolPolicy object per Tool
+// (REQ-0306/0307). There is no second authorization/risk store.
+type ToolPolicyRepository interface {
+	Create(ctx context.Context, p *domain.ToolPolicy) error
+	GetByTool(ctx context.Context, toolID string) (*domain.ToolPolicy, error)
+	// Update atomically replaces the policy fields and advances
+	// policy_version; implementations must not apply a stale version.
+	Update(ctx context.Context, p *domain.ToolPolicy) error
+	ListBySource(ctx context.Context, source domain.ToolPolicySource, p Page) ([]domain.ToolPolicy, int, error)
+	Delete(ctx context.Context, toolID string) error
+}
+
+// CredentialRepository persists credential metadata and immutable versions
+// (REQ-0303). Only ciphertext and nonce are accepted; plaintext never enters
+// this port. There is no Update/Delete for CredentialVersion.
+type CredentialRepository interface {
+	Create(ctx context.Context, c *domain.Credential) error
+	Get(ctx context.Context, id string) (*domain.Credential, error)
+	List(ctx context.Context, p Page) ([]domain.Credential, int, error)
+	// Update persists mutable metadata (name, header, status, active version,
+	// last_used_at). Type is immutable and must not be accepted as a change.
+	Update(ctx context.Context, c *domain.Credential) error
+	Delete(ctx context.Context, id string) error
+	// CreateVersion inserts one immutable encrypted version.
+	CreateVersion(ctx context.Context, v *domain.CredentialVersion) error
+	// GetActiveVersion returns the encrypted version referenced by
+	// Credential.ActiveVersion.
+	GetActiveVersion(ctx context.Context, credentialID string) (*domain.CredentialVersion, error)
+	// References reports services/tools still referencing a credential so
+	// deletion can be rejected with REFERENCE_IN_USE.
+	References(ctx context.Context, credentialID string) ([]Reference, error)
+}
+
+// AuditEventRepository is the insert-only security audit store (REQ-0309).
+// It deliberately exposes no Update or Delete method.
+type AuditEventRepository interface {
+	Create(ctx context.Context, e *domain.AuditEvent) error
+	List(ctx context.Context, f AuditQuery, p Page) ([]domain.AuditEvent, int, error)
+}
+
+// AuditQuery filters audit listings (audit-event-v0.3.md §6). Empty fields
+// mean no filter; implementations must whitelist allowed columns and never
+// interpolate caller text into SQL.
+type AuditQuery struct {
+	AuditID      string
+	From         *time.Time
+	To           *time.Time
+	ActorType    domain.AuditActorType
+	ActorID      string
+	Action       string
+	ResourceType string
+	ResourceID   string
+	Outcome      domain.AuditOutcome
+	Test         *bool
+}
+
+// ---------------------------------------------------------------------------
+// v0.3 infrastructure ports. These are injected at the composition root; they
+// depend on domain and the standard library only.
+// ---------------------------------------------------------------------------
+
+// Clock is the single injected time source (G-08). Implementations return UTC
+// time; tests inject a deterministic clock instead of sleeping.
+type Clock interface {
+	Now() time.Time
+}
+
+// PasswordHasher encodes and verifies administrator passwords with Argon2id
+// (REQ-0301). The encoded hash never contains the plaintext.
+type PasswordHasher interface {
+	Hash(ctx context.Context, password string) (string, error)
+	Verify(ctx context.Context, encodedHash, password string) (bool, error)
+}
+
+// TokenVerifier verifies and decodes admin or client JWTs against static
+// configuration (jwt-static-v0.3.md). It returns only the claims needed for
+// authorization; the raw token is never logged.
+type TokenVerifier interface {
+	Verify(ctx context.Context, rawToken string) (TokenClaims, error)
+}
+
+// TokenClaims is the neutral set of verified JWT claims.
+type TokenClaims struct {
+	Issuer   string
+	Audience []string
+	Subject  string
+	KeyID    string
+	// Version is the admin ver claim; 0 for client tokens.
+	Version int64
+	// ExpiresAt / NotBefore are copies of exp / nbf.
+	ExpiresAt time.Time
+	NotBefore time.Time
+}
+
+// CredentialCipher encrypts and decrypts credential secrets with
+// AES-256-GCM plus per-version AAD (REQ-0303). A nil error from Decrypt means
+// the nonce and AAD matched.
+type CredentialCipher interface {
+	Encrypt(ctx context.Context, plaintext []byte, aad []byte) (ciphertext []byte, nonce []byte, err error)
+	Decrypt(ctx context.Context, ciphertext, nonce, aad []byte) ([]byte, error)
+}
+
+// SessionStore resolves administrator sessions bound to opaque tokens
+// (REQ-0301). Implementations compare token hashes in constant time.
+type SessionStore interface {
+	// CreateSession stores a new session for adminUserID and returns the
+	// opaque token and CSRF token.
+	CreateSession(ctx context.Context, adminUserID string, absoluteExpiresAt time.Time) (SessionTokens, error)
+	// Resolve returns the live session for a token or a deny error
+	// (AUTH_INVALID_CREDENTIAL) when expired or revoked.
+	Resolve(ctx context.Context, token string) (*domain.AdminSession, error)
+	Revoke(ctx context.Context, token string) error
+}
+
+// SessionTokens is the one-time plaintext returned when a session is created.
+type SessionTokens struct {
+	SessionToken string
+	CSRFToken    string
+}
+
+// LoginRateLimiter throttles administrator login attempts by account and by
+// source IP (FR-0301-8). Failures are in-process and resettable.
+type LoginRateLimiter interface {
+	// Allow reports whether a login attempt may proceed; when false,
+	// RetryAfter is a positive hint.
+	Allow(ctx context.Context, username, sourceIP string) (bool, time.Duration, error)
+	// RecordFailure increments the account and IP failure counters.
+	RecordFailure(ctx context.Context, username, sourceIP string) error
+	// Reset clears the counters after a successful login.
+	Reset(ctx context.Context, username, sourceIP string) error
+}
+
+// RateLimitCounter is the thread-safe fixed-window counter used by
+// rate-limit-v0.3.md. Decide-then-advance is atomic: a rejected request never
+// advances the count.
+type RateLimitCounter interface {
+	// Allow reports whether key may proceed within [windowStart, windowEnd);
+	// it advances the count only when allowed.
+	Allow(ctx context.Context, key string, limit int, window time.Duration) (RateLimitResult, error)
+}
+
+// RateLimitResult reports one fixed-window decision.
+type RateLimitResult struct {
+	Allowed     bool
+	Count       int
+	Limit       int
+	WindowStart time.Time
+	WindowEnd   time.Time
+	RetryAfter  time.Duration
+}
+
+// AuditWriter appends audit events (REQ-0309). Critical writes are
+// transactional and fail closed; passive writes must not abort the business
+// call. Implementations never expose Update or Delete.
+type AuditWriter interface {
+	// WriteCritical writes an audit event in the caller's transaction; a
+	// failure must be propagated so the business write rolls back.
+	WriteCritical(ctx context.Context, e *domain.AuditEvent) error
+	// WritePassive writes a best-effort audit event; a failure is surfaced so
+	// the caller can log it but must not abort the request.
+	WritePassive(ctx context.Context, e *domain.AuditEvent) error
+}
+
+// ---------------------------------------------------------------------------
+// v0.3 SSRF injection ports (G-09, U3-ARCH-05, PR-V03-08). T-V03-11 only reads
+// this file; resolver and dial behavior are injected here.
+// ---------------------------------------------------------------------------
+
+// Resolver resolves a host name to IP addresses for the pre-dial DNS check.
+// Tests inject a deterministic resolver (for example stub-dns-rebinding).
+type Resolver interface {
+	LookupHost(ctx context.Context, host string) ([]string, error)
+}
+
+// DialContext establishes a TCP connection. Production passes a real dialer;
+// tests inject a guard that records or rejects the call.
+type DialContext interface {
+	DialContext(ctx context.Context, network, addr string) (Conn, error)
+}
+
+// Conn is the minimal connection shape dialers must return.
+type Conn interface {
+	Close() error
+}
+
+// NetworkConfig carries the injected SSRF dependencies used by adapter/rest
+// before any upstream connection is opened.
+type NetworkConfig struct {
+	// Guard proves zero-network paths and rejects unexpected dials/resolves.
+	Guard NetworkGuard
+	// Resolver performs the pre-dial DNS resolution check.
+	Resolver Resolver
+	// Dialer opens the pinned connection after the Host assertion.
+	Dialer DialContext
 }
 
 // AuthorizationPolicy is the v0.2 no-op authorization placeholder

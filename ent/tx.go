@@ -12,8 +12,26 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
+	// AdminSession is the client for interacting with the AdminSession builders.
+	AdminSession *AdminSessionClient
+	// AdminUser is the client for interacting with the AdminUser builders.
+	AdminUser *AdminUserClient
 	// ApiService is the client for interacting with the ApiService builders.
 	ApiService *ApiServiceClient
+	// AuditEvent is the client for interacting with the AuditEvent builders.
+	AuditEvent *AuditEventClient
+	// ClientApiKey is the client for interacting with the ClientApiKey builders.
+	ClientApiKey *ClientApiKeyClient
+	// ClientIdentity is the client for interacting with the ClientIdentity builders.
+	ClientIdentity *ClientIdentityClient
+	// ClientJwtIdentityMapping is the client for interacting with the ClientJwtIdentityMapping builders.
+	ClientJwtIdentityMapping *ClientJwtIdentityMappingClient
+	// ClientRoleBinding is the client for interacting with the ClientRoleBinding builders.
+	ClientRoleBinding *ClientRoleBindingClient
+	// Credential is the client for interacting with the Credential builders.
+	Credential *CredentialClient
+	// CredentialVersion is the client for interacting with the CredentialVersion builders.
+	CredentialVersion *CredentialVersionClient
 	// McpServer is the client for interacting with the McpServer builders.
 	McpServer *McpServerClient
 	// Operation is the client for interacting with the Operation builders.
@@ -22,14 +40,22 @@ type Tx struct {
 	OutputMapping *OutputMappingClient
 	// ParameterMapping is the client for interacting with the ParameterMapping builders.
 	ParameterMapping *ParameterMappingClient
+	// Permission is the client for interacting with the Permission builders.
+	Permission *PermissionClient
 	// PublishedToolVersion is the client for interacting with the PublishedToolVersion builders.
 	PublishedToolVersion *PublishedToolVersionClient
+	// Role is the client for interacting with the Role builders.
+	Role *RoleClient
+	// RoleBinding is the client for interacting with the RoleBinding builders.
+	RoleBinding *RoleBindingClient
 	// ServerToolAssociation is the client for interacting with the ServerToolAssociation builders.
 	ServerToolAssociation *ServerToolAssociationClient
 	// SpecVersion is the client for interacting with the SpecVersion builders.
 	SpecVersion *SpecVersionClient
 	// ToolDraft is the client for interacting with the ToolDraft builders.
 	ToolDraft *ToolDraftClient
+	// ToolPolicy is the client for interacting with the ToolPolicy builders.
+	ToolPolicy *ToolPolicyClient
 
 	// lazily loaded.
 	client     *Client
@@ -161,15 +187,28 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
+	tx.AdminSession = NewAdminSessionClient(tx.config)
+	tx.AdminUser = NewAdminUserClient(tx.config)
 	tx.ApiService = NewApiServiceClient(tx.config)
+	tx.AuditEvent = NewAuditEventClient(tx.config)
+	tx.ClientApiKey = NewClientApiKeyClient(tx.config)
+	tx.ClientIdentity = NewClientIdentityClient(tx.config)
+	tx.ClientJwtIdentityMapping = NewClientJwtIdentityMappingClient(tx.config)
+	tx.ClientRoleBinding = NewClientRoleBindingClient(tx.config)
+	tx.Credential = NewCredentialClient(tx.config)
+	tx.CredentialVersion = NewCredentialVersionClient(tx.config)
 	tx.McpServer = NewMcpServerClient(tx.config)
 	tx.Operation = NewOperationClient(tx.config)
 	tx.OutputMapping = NewOutputMappingClient(tx.config)
 	tx.ParameterMapping = NewParameterMappingClient(tx.config)
+	tx.Permission = NewPermissionClient(tx.config)
 	tx.PublishedToolVersion = NewPublishedToolVersionClient(tx.config)
+	tx.Role = NewRoleClient(tx.config)
+	tx.RoleBinding = NewRoleBindingClient(tx.config)
 	tx.ServerToolAssociation = NewServerToolAssociationClient(tx.config)
 	tx.SpecVersion = NewSpecVersionClient(tx.config)
 	tx.ToolDraft = NewToolDraftClient(tx.config)
+	tx.ToolPolicy = NewToolPolicyClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.
@@ -179,7 +218,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: ApiService.QueryXXX(), the query will be executed
+// applies a query, for example: AdminSession.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.

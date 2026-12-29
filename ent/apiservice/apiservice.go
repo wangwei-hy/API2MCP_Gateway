@@ -28,6 +28,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
+	// FieldActiveCredentialID holds the string denoting the active_credential_id field in the database.
+	FieldActiveCredentialID = "active_credential_id"
 	// EdgeSpecVersions holds the string denoting the spec_versions edge name in mutations.
 	EdgeSpecVersions = "spec_versions"
 	// Table holds the table name of the apiservice in the database.
@@ -51,6 +53,7 @@ var Columns = []string{
 	FieldStatus,
 	FieldCreatedAt,
 	FieldUpdatedAt,
+	FieldActiveCredentialID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -120,6 +123,11 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByUpdatedAt orders the results by the updated_at field.
 func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
+}
+
+// ByActiveCredentialID orders the results by the active_credential_id field.
+func ByActiveCredentialID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldActiveCredentialID, opts...).ToFunc()
 }
 
 // BySpecVersionsCount orders the results by spec_versions count.
