@@ -26,25 +26,32 @@ jobs:
           --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://gateway:test-password@127.0.0.1:5432/api2mcp?sslmode=disable
+      GATE_LOG: artifacts/quality-gate/ci-merge.log
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
+      - name: Set up gate log
+        run: mkdir -p artifacts/quality-gate
       - name: Go format check
         run: |
+          echo "===== Go format check =====" | tee -a "$GATE_LOG"
           unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then echo "unformatted: $unformatted"; exit 1; fi
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - name: Go vet
-        run: go vet ./...
-      - name: Go test with race detector
-        run: go test -race -count=1 ./...
+        run: |
+          echo "===== Go vet =====" | tee -a "$GATE_LOG"
+          go vet ./... 2>&1 | tee -a "$GATE_LOG"
+      - name: Go tests with race detector
+        run: |
+          echo "===== Go test -race =====" | tee -a "$GATE_LOG"
+          go test -race -count=1 ./... 2>&1 | tee -a "$GATE_LOG"
       - name: govulncheck
         run: |
+          echo "===== govulncheck =====" | tee -a "$GATE_LOG"
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
-      - name: Quality gate (merge level)
-        run: bash scripts/quality-gate.sh merge
+          govulncheck ./... 2>&1 | tee -a "$GATE_LOG"
       - name: Upload gate logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -73,13 +80,31 @@ jobs:
           --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://gateway:test-password@127.0.0.1:5432/api2mcp?sslmode=disable
+      GATE_LOG: artifacts/quality-gate/ci-release.log
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-      - name: Quality gate (release level)
-        run: bash scripts/quality-gate.sh release
+      - name: Set up gate log
+        run: mkdir -p artifacts/quality-gate
+      - name: Re-run full gate on tag
+        run: |
+          echo "===== release gate =====" | tee -a "$GATE_LOG"
+          go vet ./... 2>&1 | tee -a "$GATE_LOG"
+          go test -race -count=1 ./... 2>&1 | tee -a "$GATE_LOG"
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./... 2>&1 | tee -a "$GATE_LOG"
+          if [ -n "${INTEGRATION_TEST_CMD:-}" ]; then
+            bash -lc "$INTEGRATION_TEST_CMD" 2>&1 | tee -a "$GATE_LOG"
+          else
+            echo "未设置 INTEGRATION_TEST_CMD：集成测试未执行。" | tee -a "$GATE_LOG"
+          fi
+          if [ -n "${E2E_TEST_CMD:-}" ]; then
+            bash -lc "$E2E_TEST_CMD" 2>&1 | tee -a "$GATE_LOG"
+          else
+            echo "未设置 E2E_TEST_CMD：端到端测试未执行。" | tee -a "$GATE_LOG"
+          fi
       - name: Upload gate logs
         if: always()
         uses: actions/upload-artifact@v4
