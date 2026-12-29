@@ -14,8 +14,11 @@ API2MCP_Gateway_分阶段需求PRD_v0.1-v1.0.md
 # ---- 生成证据与质量门禁产物 ----
 artifacts/
 
-# ---- 本地工具脚本（质量门禁等，保留在本地）----
-scripts/
+# ---- 本地工具脚本（质量门禁等）----
+# quality-gate.sh 需入库供 CI 使用；其余脚本保留本地。
+scripts/*
+!scripts/quality-gate.sh
+!scripts/quality-gate.ps1
 
 # ---- 本地环境与构建产物 ----
 .idea/
