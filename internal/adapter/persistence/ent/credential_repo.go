@@ -32,8 +32,13 @@ func (r *toolPolicyRepository) Create(ctx context.Context, p *domain.ToolPolicy)
 	if p == nil {
 		return newDatabaseUnavailableError()
 	}
-	row := toolPolicyToEnt("", *p)
+	id, err := newRepoID()
+	if err != nil {
+		return newDatabaseUnavailableError()
+	}
+	row := toolPolicyToEnt(id, *p)
 	create := r.db.toolPolicy.Create().
+		SetID(row.ID).
 		SetToolID(row.ToolID).
 		SetRiskLevel(row.RiskLevel).
 		SetAllowRoles(row.AllowRoles).
@@ -232,8 +237,13 @@ func (r *credentialRepository) CreateVersion(ctx context.Context, v *domain.Cred
 	if err := r.db.credentialErr(); err != nil {
 		return err
 	}
-	row := credentialVersionToEnt("", *v)
+	id, err := newRepoID()
+	if err != nil {
+		return newDatabaseUnavailableError()
+	}
+	row := credentialVersionToEnt(id, *v)
 	if err := r.db.credentialVersion.Create().
+		SetID(row.ID).
 		SetCredentialID(row.CredentialID).
 		SetVersion(row.Version).
 		SetCiphertext(row.Ciphertext).
