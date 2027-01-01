@@ -57,10 +57,17 @@ func v03TestbenchGate(ctx context.Context, deps testbenchGateDeps, draftID, admi
 	if service.Status != domain.ServiceStatusActive {
 		return domain.NewError(domain.CategoryValidation, domain.CodeServiceDisabled, "api service is disabled")
 	}
+	if deps.Policy == nil {
+		return domain.NewError(domain.CategoryValidation, domain.CodePolicyInvalid, "risk confirmation or valid policy required")
+	}
 	pol, err := deps.Policy.DraftPolicyView(ctx, draftID)
 	if err != nil {
+		if domain.HasCode(err, domain.CodePolicyInvalid) {
+			deps.Policy.AuditTestbenchInvalidDenied(ctx, adminUserID, draftID, sourceIP, correlationID)
+		}
 		return err
 	}
+	deps.Policy.AuditTestbenchAllow(ctx, adminUserID, draftID, sourceIP, correlationID, pol)
 	decision, err := deps.RateLimit.Allow(ctx, ratelimit.Input{
 		SubjectKey:           ratelimit.TestSubjectKey(adminUserID),
 		ToolID:               draftID,

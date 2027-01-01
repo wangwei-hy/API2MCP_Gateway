@@ -16,7 +16,10 @@ func (r *aqServices) List(_ context.Context, q ports.ListQuery) ([]domain.ApiSer
 	return r.items, len(r.items), nil
 }
 func (r *aqServices) Update(context.Context, *domain.ApiService) error { return nil }
-func (r *aqServices) Delete(context.Context, string) error             { return nil }
+func (r *aqServices) UpdateActiveCredential(context.Context, *domain.ApiService) error {
+	return nil
+}
+func (r *aqServices) Delete(context.Context, string) error { return nil }
 
 type aqSpecs struct {
 	byService map[string][]domain.SpecVersion

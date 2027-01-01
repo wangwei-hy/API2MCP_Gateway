@@ -119,6 +119,32 @@ func (r *apiServiceRepository) Update(ctx context.Context, s *domain.ApiService)
 	return nil
 }
 
+// UpdateActiveCredential persists only the active credential binding so it
+// never overwrites metadata or status written concurrently.
+func (r *apiServiceRepository) UpdateActiveCredential(ctx context.Context, s *domain.ApiService) error {
+	ctx = normalizeContext(ctx)
+	if err := r.db.err(); err != nil {
+		return err
+	}
+	if s == nil {
+		return invalidArgumentError("api service is required")
+	}
+	e := apiServiceToEnt(*s)
+	update := r.db.apiService.UpdateOneID(s.ID)
+	if e.ActiveCredentialID != nil {
+		update = update.SetActiveCredentialID(*e.ActiveCredentialID)
+	} else {
+		update = update.ClearActiveCredentialID()
+	}
+	if !e.UpdatedAt.IsZero() {
+		update.SetUpdatedAt(e.UpdatedAt)
+	}
+	if err := update.Exec(ctx); err != nil {
+		return mapPersistenceError(err)
+	}
+	return nil
+}
+
 func (r *apiServiceRepository) Delete(ctx context.Context, id string) error {
 	ctx = normalizeContext(ctx)
 	if err := r.db.err(); err != nil {

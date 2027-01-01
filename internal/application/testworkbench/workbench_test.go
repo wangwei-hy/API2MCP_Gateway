@@ -36,7 +36,10 @@ func (f *fakeServices) List(context.Context, ports.ListQuery) ([]domain.ApiServi
 	return nil, 0, nil
 }
 func (f *fakeServices) Update(context.Context, *domain.ApiService) error { return nil }
-func (f *fakeServices) Delete(context.Context, string) error             { return nil }
+func (f *fakeServices) UpdateActiveCredential(context.Context, *domain.ApiService) error {
+	return nil
+}
+func (f *fakeServices) Delete(context.Context, string) error { return nil }
 
 type fakeSpecs struct {
 	items map[string]*domain.SpecVersion

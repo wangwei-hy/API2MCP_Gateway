@@ -399,6 +399,10 @@ func (r *fakeServices) Update(context.Context, *domain.ApiService) error {
 	return errors.New("fake: Update is not used")
 }
 
+func (r *fakeServices) UpdateActiveCredential(context.Context, *domain.ApiService) error {
+	return errors.New("fake: UpdateActiveCredential is not used")
+}
+
 func (r *fakeServices) Delete(context.Context, string) error {
 	return errors.New("fake: Delete is not used")
 }

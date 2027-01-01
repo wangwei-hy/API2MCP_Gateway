@@ -76,8 +76,20 @@ func (f *fakeKeys) ListByClient(context.Context, string) ([]domain.ClientApiKey,
 func (f *fakeKeys) UpdateStatus(_ context.Context, k *domain.ClientApiKey) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, existing := range f.rows {
+		if existing.ID == k.ID {
+			existing.Status = k.Status
+			existing.FailedCount = k.FailedCount
+			existing.BackoffUntil = k.BackoffUntil
+			return nil
+		}
+	}
+	return domain.NewError(domain.CategoryInternal, domain.CodeNotFound, "not found")
+}
+func (f *fakeKeys) UpdateKeyMaterial(_ context.Context, k *domain.ClientApiKey) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	clone := *k
-	// Replace the row keyed by the (possibly changed) hash.
 	for h, existing := range f.rows {
 		if existing.ID == k.ID {
 			delete(f.rows, h)

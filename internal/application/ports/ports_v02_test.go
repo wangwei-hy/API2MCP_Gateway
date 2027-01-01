@@ -37,7 +37,10 @@ func (*stubServices) List(context.Context, ports.ListQuery) ([]domain.ApiService
 	panic("unused")
 }
 func (*stubServices) Update(context.Context, *domain.ApiService) error { panic("unused") }
-func (*stubServices) Delete(context.Context, string) error             { panic("unused") }
+func (*stubServices) UpdateActiveCredential(context.Context, *domain.ApiService) error {
+	panic("unused")
+}
+func (*stubServices) Delete(context.Context, string) error { panic("unused") }
 
 type stubSpecs struct{}
 

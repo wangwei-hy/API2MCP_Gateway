@@ -155,3 +155,59 @@ func TestEvaluateHighRiskAndDraftView(t *testing.T) {
 		t.Fatal("unclassified draft must fail closed")
 	}
 }
+
+func TestAuditTestbenchAllowAndInvalidDenied(t *testing.T) {
+	repo := &fakePolicyRepo{}
+	audit := &fakeAudit{}
+	u := newTestUseCase(t, repo, audit)
+
+	pol := &domain.ToolPolicy{
+		ToolID: "tool-1", RiskLevel: domain.RiskMedium, PolicyVersion: 4,
+		ConfirmationRequired: true, Source: domain.ToolPolicySourceAdmin,
+	}
+	u.AuditTestbenchAllow(context.Background(), "adm-1", "tool-1", "127.0.0.1", "corr-1", pol)
+	if audit.passive != 1 || audit.last == nil {
+		t.Fatalf("allow audit not written: passive=%d last=%v", audit.passive, audit.last)
+	}
+	ev := audit.last
+	if ev.Action != domain.AuditActionPolicyDecisionAllow || ev.Outcome != domain.AuditOutcomeSuccess ||
+		ev.ActorType != domain.AuditActorAdminUser || ev.ActorID != "adm-1" || !ev.Test ||
+		ev.ResourceType != domain.AuditResourceTool || ev.ResourceID != "tool-1" ||
+		ev.ReasonCode != "" || ev.SourceIP != "127.0.0.1" || ev.CorrelationID != "corr-1" ||
+		ev.PolicyVersion == nil || *ev.PolicyVersion != 4 ||
+		ev.ConfirmationRequired == nil || !*ev.ConfirmationRequired ||
+		len(ev.Details) != 1 || ev.Details["tool_id"] != "tool-1" {
+		t.Fatalf("allow audit fields wrong: %+v", ev)
+	}
+
+	// Missing policy row: POLICY_MISSING without a policy_version.
+	u.AuditTestbenchInvalidDenied(context.Background(), "adm-1", "tool-2", "127.0.0.2", "corr-2")
+	if audit.passive != 2 || audit.last == nil {
+		t.Fatalf("invalid audit not written: passive=%d last=%v", audit.passive, audit.last)
+	}
+	ev = audit.last
+	if ev.Action != domain.AuditActionPolicyInvalidDenied || ev.Outcome != domain.AuditOutcomeDenied ||
+		ev.ActorType != domain.AuditActorAdminUser || ev.ActorID != "adm-1" || !ev.Test ||
+		ev.ResourceType != domain.AuditResourceTool || ev.ResourceID != "tool-2" ||
+		ev.ReasonCode != domain.ReasonPolicyMissing || ev.PolicyVersion != nil ||
+		ev.SourceIP != "127.0.0.2" || ev.CorrelationID != "corr-2" ||
+		len(ev.Details) != 1 || ev.Details["tool_id"] != "tool-2" {
+		t.Fatalf("invalid(missing) audit fields wrong: %+v", ev)
+	}
+
+	// Existing but invalid policy row: POLICY_INVALID with its policy_version.
+	repo.items = map[string]*domain.ToolPolicy{
+		"tool-3": {ToolID: "tool-3", RiskLevel: domain.RiskHigh, AllowAllAuthenticated: true, Source: domain.ToolPolicySourceAdmin, PolicyVersion: 3},
+	}
+	u.AuditTestbenchInvalidDenied(context.Background(), "adm-1", "tool-3", "127.0.0.3", "corr-3")
+	if audit.passive != 3 || audit.last == nil {
+		t.Fatalf("invalid audit not written: passive=%d last=%v", audit.passive, audit.last)
+	}
+	ev = audit.last
+	if ev.Action != domain.AuditActionPolicyInvalidDenied || ev.ReasonCode != domain.ReasonPolicyInvalid ||
+		ev.PolicyVersion == nil || *ev.PolicyVersion != 3 ||
+		ev.SourceIP != "127.0.0.3" || ev.CorrelationID != "corr-3" ||
+		len(ev.Details) != 1 || ev.Details["tool_id"] != "tool-3" {
+		t.Fatalf("invalid(policy) audit fields wrong: %+v", ev)
+	}
+}

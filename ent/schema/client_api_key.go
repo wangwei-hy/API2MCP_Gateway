@@ -1,6 +1,6 @@
 // ClientApiKey Schema（REQ-0302）：API Key 哈希、前缀/末四位与生命周期状态。
-// 约束：unique(key_hash)；index(client_id)；index(prefix)；key_hash 不可变；
-// 明文永不落库。
+// 约束：unique(key_hash)；index(client_id)；index(prefix)；轮换会改写
+// key_hash/prefix；明文永不落库。
 
 package schema
 
@@ -41,7 +41,6 @@ func (ClientApiKey) Fields() []ent.Field {
 		field.String("last4").
 			Default(""),
 		field.String("key_hash").
-			Immutable().
 			NotEmpty(),
 		field.String("status").
 			Default(ClientApiKeyStatusActive).

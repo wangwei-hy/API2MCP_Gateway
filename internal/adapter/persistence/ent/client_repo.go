@@ -228,7 +228,8 @@ func (r *clientApiKeyRepository) ListByClient(ctx context.Context, clientID stri
 	return out, nil
 }
 
-// UpdateStatus persists mutable state (status, rotation, failed counter, backoff).
+// UpdateStatus persists only status, failed counter and backoff so it never
+// overwrites key material written concurrently by rotation.
 func (r *clientApiKeyRepository) UpdateStatus(ctx context.Context, k *domain.ClientApiKey) error {
 	if err := r.db.clientErr(); err != nil {
 		return err
@@ -236,15 +237,31 @@ func (r *clientApiKeyRepository) UpdateStatus(ctx context.Context, k *domain.Cli
 	row := clientAPIKeyToEnt(*k)
 	update := r.db.clientAPIKey.UpdateOneID(row.ID).
 		SetStatus(row.Status).
-		SetRotation(row.Rotation).
-		SetFailedCount(row.FailedCount).
-		SetLast4(row.Last4)
+		SetFailedCount(row.FailedCount)
 	if row.BackoffUntil != nil {
 		update = update.SetBackoffUntil(*row.BackoffUntil)
 	} else {
 		update = update.ClearBackoffUntil()
 	}
 	if err := update.Exec(ctx); err != nil {
+		return mapPersistenceError(err)
+	}
+	return nil
+}
+
+// UpdateKeyMaterial persists prefix, key_hash, last4, rotation and status.
+func (r *clientApiKeyRepository) UpdateKeyMaterial(ctx context.Context, k *domain.ClientApiKey) error {
+	if err := r.db.clientErr(); err != nil {
+		return err
+	}
+	row := clientAPIKeyToEnt(*k)
+	if err := r.db.clientAPIKey.UpdateOneID(row.ID).
+		SetPrefix(row.Prefix).
+		SetKeyHash(row.KeyHash).
+		SetLast4(row.Last4).
+		SetRotation(row.Rotation).
+		SetStatus(row.Status).
+		Exec(ctx); err != nil {
 		return mapPersistenceError(err)
 	}
 	return nil

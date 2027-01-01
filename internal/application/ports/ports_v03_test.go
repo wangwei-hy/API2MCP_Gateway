@@ -124,6 +124,9 @@ func (*stubClientAPIKeys) ListByClient(context.Context, string) ([]domain.Client
 func (*stubClientAPIKeys) UpdateStatus(context.Context, *domain.ClientApiKey) error {
 	panic("unused")
 }
+func (*stubClientAPIKeys) UpdateKeyMaterial(context.Context, *domain.ClientApiKey) error {
+	panic("unused")
+}
 func (*stubClientAPIKeys) FindPrefixes(context.Context, string) ([]domain.ClientApiKey, error) {
 	panic("unused")
 }

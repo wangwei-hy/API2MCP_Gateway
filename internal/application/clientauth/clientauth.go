@@ -330,7 +330,7 @@ func (u *UseCase) RotateAPIKey(ctx context.Context, id, sourceIP, correlationID 
 	key.KeyHash = hashKey(plaintext)
 	key.Rotation++
 	key.Status = domain.ClientApiKeyStatusActive
-	if err := u.repos.ClientAPIKeys.UpdateStatus(ctx, key); err != nil {
+	if err := u.repos.ClientAPIKeys.UpdateKeyMaterial(ctx, key); err != nil {
 		return nil, err
 	}
 	u.auditAction(ctx, RequestCredentials{SourceIP: sourceIP, CorrelationID: correlationID}, "apikey.rotated", key.ClientID, "")

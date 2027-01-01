@@ -209,6 +209,8 @@ type ApiServiceRepository interface {
 	Get(ctx context.Context, id string) (*domain.ApiService, error)
 	List(ctx context.Context, q ListQuery) ([]domain.ApiService, int, error)
 	Update(ctx context.Context, s *domain.ApiService) error
+	// UpdateActiveCredential persists only active_credential_id and updated_at.
+	UpdateActiveCredential(ctx context.Context, s *domain.ApiService) error
 	Delete(ctx context.Context, id string) error
 }
 
@@ -417,8 +419,10 @@ type ClientApiKeyRepository interface {
 	Get(ctx context.Context, id string) (*domain.ClientApiKey, error)
 	GetByKeyHash(ctx context.Context, keyHash string) (*domain.ClientApiKey, error)
 	ListByClient(ctx context.Context, clientID string) ([]domain.ClientApiKey, error)
-	// UpdateStatus / RecordFailure persist mutable counters and state.
+	// UpdateStatus persists status, failed counter and backoff only.
 	UpdateStatus(ctx context.Context, k *domain.ClientApiKey) error
+	// UpdateKeyMaterial persists prefix, key_hash, last4, rotation and status.
+	UpdateKeyMaterial(ctx context.Context, k *domain.ClientApiKey) error
 	// FindPrefixes lists keys sharing a display prefix, used for IP/prefix
 	// failure throttling.
 	FindPrefixes(ctx context.Context, prefix string) ([]domain.ClientApiKey, error)

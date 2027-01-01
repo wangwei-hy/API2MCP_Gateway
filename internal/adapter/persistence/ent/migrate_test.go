@@ -467,10 +467,10 @@ func TestSchemaV03ValidatorsAndImmutability(t *testing.T) {
 		assertStringValidation(t, ua, []string{"", strings.Repeat("a", 256)}, []string{strings.Repeat("a", 257)})
 	})
 
-	t.Run("ClientApiKeyHashImmutable", func(t *testing.T) {
+	t.Run("ClientApiKeyHashMutableForRotation", func(t *testing.T) {
 		fields := (entschema.ClientApiKey{}).Fields()
-		if !entField(t, fields, "key_hash").Immutable {
-			t.Fatal("client_api_keys.key_hash must be immutable")
+		if entField(t, fields, "key_hash").Immutable {
+			t.Fatal("client_api_keys.key_hash must be mutable: rotation rewrites it")
 		}
 		assertStringValidation(t, entField(t, fields, "status"),
 			[]string{"active", "disabled"}, []string{"rotated", "", "Active"})

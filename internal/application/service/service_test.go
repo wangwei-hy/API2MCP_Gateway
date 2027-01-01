@@ -39,6 +39,15 @@ func (r *svcRepo) Update(_ context.Context, s *domain.ApiService) error {
 	r.items[s.ID] = &cp
 	return nil
 }
+func (r *svcRepo) UpdateActiveCredential(_ context.Context, s *domain.ApiService) error {
+	v, ok := r.items[s.ID]
+	if !ok {
+		return nil
+	}
+	v.ActiveCredentialID = s.ActiveCredentialID
+	v.UpdatedAt = s.UpdatedAt
+	return nil
+}
 func (r *svcRepo) Delete(_ context.Context, id string) error {
 	delete(r.items, id)
 	return nil

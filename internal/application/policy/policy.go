@@ -293,6 +293,74 @@ func (u *UseCase) clientExists(clientID string) bool {
 	return err == nil
 }
 
+// AuditTestbenchAllow writes the testbench policy.decision.allow audit event
+// (test=true, actor_type=admin_user).
+func (u *UseCase) AuditTestbenchAllow(ctx context.Context, adminUserID, toolID, sourceIP, correlationID string, pol *domain.ToolPolicy) {
+	if pol == nil {
+		return
+	}
+	version := int64(pol.PolicyVersion)
+	confirmation := pol.ConfirmationRequired
+	event := &domain.AuditEvent{
+		AuditID:              newAuditID(),
+		OccurredAt:           u.opts.Clock.Now().UTC(),
+		ActorType:            domain.AuditActorAdminUser,
+		ActorID:              adminUserID,
+		Action:               domain.AuditActionPolicyDecisionAllow,
+		ResourceType:         domain.AuditResourceTool,
+		ResourceID:           toolID,
+		Outcome:              domain.AuditOutcomeSuccess,
+		PolicyVersion:        &version,
+		ConfirmationRequired: &confirmation,
+		Test:                 true,
+		SourceIP:             sourceIP,
+		CorrelationID:        correlationID,
+		Details:              map[string]any{"tool_id": toolID},
+	}
+	_ = u.audit(ctx, event, false)
+}
+
+// AuditTestbenchInvalidDenied writes the testbench policy.invalid_denied audit
+// event (test=true, actor_type=admin_user) for the fail-closed draft view.
+// Reason code and policy_version mirror the same checks Evaluate uses.
+func (u *UseCase) AuditTestbenchInvalidDenied(ctx context.Context, adminUserID, toolID, sourceIP, correlationID string) {
+	event := &domain.AuditEvent{
+		AuditID:       newAuditID(),
+		OccurredAt:    u.opts.Clock.Now().UTC(),
+		ActorType:     domain.AuditActorAdminUser,
+		ActorID:       adminUserID,
+		Action:        domain.AuditActionPolicyInvalidDenied,
+		ResourceType:  domain.AuditResourceTool,
+		ResourceID:    toolID,
+		Outcome:       domain.AuditOutcomeDenied,
+		ReasonCode:    domain.ReasonPolicyInvalid,
+		Test:          true,
+		SourceIP:      sourceIP,
+		CorrelationID: correlationID,
+		Details:       map[string]any{"tool_id": toolID},
+	}
+	pol, err := u.opts.Policies.GetByTool(ctx, toolID)
+	if err != nil {
+		if domain.HasCode(err, domain.CodeNotFound) {
+			event.ReasonCode = domain.ReasonPolicyMissing
+		}
+		_ = u.audit(ctx, event, false)
+		return
+	}
+	if pol != nil {
+		version := pol.PolicyVersion
+		event.PolicyVersion = &version
+		if verr := pol.Validate(domain.PolicyOptions{
+			Publishing:   true,
+			RoleExists:   u.roleExists,
+			ClientExists: u.clientExists,
+		}); verr != nil && strings.Contains(verr.Error(), "references") {
+			event.ReasonCode = domain.ReasonPolicyRefUnknown
+		}
+	}
+	_ = u.audit(ctx, event, false)
+}
+
 func (u *UseCase) auditDecision(ctx context.Context, record domain.DecisionRecord, pol *domain.ToolPolicy, test bool) {
 	confirmation := false
 	version := record.PolicyVersion

@@ -84,6 +84,20 @@ func (_u *ClientApiKeyUpdate) SetNillableLast4(v *string) *ClientApiKeyUpdate {
 	return _u
 }
 
+// SetKeyHash sets the "key_hash" field.
+func (_u *ClientApiKeyUpdate) SetKeyHash(v string) *ClientApiKeyUpdate {
+	_u.mutation.SetKeyHash(v)
+	return _u
+}
+
+// SetNillableKeyHash sets the "key_hash" field if the given value is not nil.
+func (_u *ClientApiKeyUpdate) SetNillableKeyHash(v *string) *ClientApiKeyUpdate {
+	if v != nil {
+		_u.SetKeyHash(*v)
+	}
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *ClientApiKeyUpdate) SetStatus(v string) *ClientApiKeyUpdate {
 	_u.mutation.SetStatus(v)
@@ -229,6 +243,11 @@ func (_u *ClientApiKeyUpdate) check() error {
 			return &ValidationError{Name: "prefix", err: fmt.Errorf(`ent: validator failed for field "ClientApiKey.prefix": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.KeyHash(); ok {
+		if err := clientapikey.KeyHashValidator(v); err != nil {
+			return &ValidationError{Name: "key_hash", err: fmt.Errorf(`ent: validator failed for field "ClientApiKey.key_hash": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := clientapikey.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "ClientApiKey.status": %w`, err)}
@@ -270,6 +289,9 @@ func (_u *ClientApiKeyUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.Last4(); ok {
 		_spec.SetField(clientapikey.FieldLast4, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.KeyHash(); ok {
+		_spec.SetField(clientapikey.FieldKeyHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(clientapikey.FieldStatus, field.TypeString, value)
@@ -370,6 +392,20 @@ func (_u *ClientApiKeyUpdateOne) SetLast4(v string) *ClientApiKeyUpdateOne {
 func (_u *ClientApiKeyUpdateOne) SetNillableLast4(v *string) *ClientApiKeyUpdateOne {
 	if v != nil {
 		_u.SetLast4(*v)
+	}
+	return _u
+}
+
+// SetKeyHash sets the "key_hash" field.
+func (_u *ClientApiKeyUpdateOne) SetKeyHash(v string) *ClientApiKeyUpdateOne {
+	_u.mutation.SetKeyHash(v)
+	return _u
+}
+
+// SetNillableKeyHash sets the "key_hash" field if the given value is not nil.
+func (_u *ClientApiKeyUpdateOne) SetNillableKeyHash(v *string) *ClientApiKeyUpdateOne {
+	if v != nil {
+		_u.SetKeyHash(*v)
 	}
 	return _u
 }
@@ -532,6 +568,11 @@ func (_u *ClientApiKeyUpdateOne) check() error {
 			return &ValidationError{Name: "prefix", err: fmt.Errorf(`ent: validator failed for field "ClientApiKey.prefix": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.KeyHash(); ok {
+		if err := clientapikey.KeyHashValidator(v); err != nil {
+			return &ValidationError{Name: "key_hash", err: fmt.Errorf(`ent: validator failed for field "ClientApiKey.key_hash": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := clientapikey.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "ClientApiKey.status": %w`, err)}
@@ -590,6 +631,9 @@ func (_u *ClientApiKeyUpdateOne) sqlSave(ctx context.Context) (_node *ClientApiK
 	}
 	if value, ok := _u.mutation.Last4(); ok {
 		_spec.SetField(clientapikey.FieldLast4, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.KeyHash(); ok {
+		_spec.SetField(clientapikey.FieldKeyHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(clientapikey.FieldStatus, field.TypeString, value)

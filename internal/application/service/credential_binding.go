@@ -47,7 +47,7 @@ func (u *UseCase) BindCredential(ctx context.Context, in BindCredentialInput) (*
 	credID := in.CredentialID
 	svc.ActiveCredentialID = &credID
 	svc.UpdatedAt = u.now().UTC()
-	if err := u.repos.Services.Update(ctx, svc); err != nil {
+	if err := u.repos.Services.UpdateActiveCredential(ctx, svc); err != nil {
 		return nil, err
 	}
 	return svc, nil
@@ -62,7 +62,7 @@ func (u *UseCase) UnbindCredential(ctx context.Context, serviceID string) (*doma
 	}
 	svc.ActiveCredentialID = nil
 	svc.UpdatedAt = u.now().UTC()
-	if err := u.repos.Services.Update(ctx, svc); err != nil {
+	if err := u.repos.Services.UpdateActiveCredential(ctx, svc); err != nil {
 		return nil, err
 	}
 	return svc, nil
